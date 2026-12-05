@@ -149,6 +149,16 @@ fun SettingsScreen(vm: AppViewModel) {
                 TvButton("Actualizar biblioteca", { vm.rescan() })
             }
         }
+        if (cfg.availableShares.isNotEmpty()) {
+            item { Text("Carpetas del disco que lee la app (pulsa para activar o quitar):", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    cfg.availableShares.forEach { sh ->
+                        TvButton((if (sh in cfg.shares) "✓ " else "") + sh, { vm.toggleShare(sh) }, primary = sh in cfg.shares)
+                    }
+                }
+            }
+        }
         item { Text("Solo si la búsqueda automática falla:", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
         item { TvTextField("Dirección del router (ej. 192.168.1.1)", host, { host = it }, Modifier.width(520.dp)) }
         item { TvTextField("Usuario del disco (vacío = invitado)", user, { user = it }, Modifier.width(520.dp)) }

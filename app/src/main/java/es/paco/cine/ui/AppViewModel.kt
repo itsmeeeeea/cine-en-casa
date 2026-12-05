@@ -44,6 +44,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val busy = _busy.asStateFlow()
 
     init {
+        val c = config.value
+        if (c.availableShares.isEmpty() && c.shares.isNotEmpty()) {
+            val only = es.paco.cine.data.defaultShares(c.shares)
+            repo.saveConfig(c.copy(availableShares = c.shares, shares = only))
+            if (only != c.shares) rescan()
+        }
         if (config.value.host.isBlank() || config.value.shares.isEmpty()) {
             autoSetup()
         }
@@ -66,7 +72,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _status.value = "Buscando el disco del router…"
             val r = repo.discover(user, password)
             r.onSuccess { d ->
-                repo.saveConfig(config.value.copy(host = d.host, shares = d.shares, user = user, password = password))
+                repo.saveConfig(config.value.copy(host = d.host, shares = es.paco.cine.data.defaultShares(d.shares), availableShares = d.shares, user = user, password = password))
                 _busy.value = false
                 rescan()
             }.onFailure { e ->
@@ -109,10 +115,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             _busy.value = false
             shares.onSuccess {
-                repo.saveConfig(c.copy(shares = c.shares.ifEmpty { it }))
+                repo.saveConfig(c.copy(shares = c.shares.ifEmpty { es.paco.cine.data.defaultShares(it) }, availableShares = it))
                 rescan()
             }.onFailure { e -> _status.value = "No puedo entrar en ${c.host}: ${e.message}" }
         }
+    }
+
+    fun toggleShare(share: String) {
+        val c = config.value
+        val shares = if (share in c.shares) c.shares - share else c.shares + share
+        repo.saveConfig(c.copy(shares = shares))
     }
 
     fun setWatched(paths: List<String>, watched: Boolean) = repo.setWatched(paths, watched)

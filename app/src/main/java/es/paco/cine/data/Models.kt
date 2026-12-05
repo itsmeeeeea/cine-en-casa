@@ -78,6 +78,7 @@ data class Progress(
 data class ServerConfig(
     val host: String = "",
     val shares: List<String> = emptyList(),
+    val availableShares: List<String> = emptyList(),
     val user: String = "",
     val password: String = "",
     val tmdbKey: String = "",
@@ -94,3 +95,7 @@ data class Playable(
 
 fun tmdbImage(path: String?, size: String): String? =
     path?.let { "https://image.tmdb.org/t/p/$size$it" }
+
+/** Shares to read by default: only "Family" when the disk has it (LaCie CloudBox). */
+fun defaultShares(all: List<String>): List<String> =
+    all.filter { it.contains("family", ignoreCase = true) }.ifEmpty { all }
