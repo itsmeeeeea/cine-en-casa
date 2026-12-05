@@ -41,11 +41,27 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 
 val Accent = Color(0xFFE50914)
-val Surface1 = Color(0xFF1C1C22)
+val Surface1 = Color(0xFF1A1D22)
+val Celeste = Color(0xFF4FC3F7)
+val PillBg = Color(0xFF1C1F24)
+val PillBorder = Color(0x33FFFFFF)
 val TextDim = Color(0xFFB8B8C0)
 
+/**
+ * Todas las pantallas se diseñan para 1280 de ancho (como la maqueta) y se escalan
+ * al tamaño real de la tele, para que nada salga gigante en el Fire Stick.
+ */
 @Composable
 fun CineTheme(content: @Composable () -> Unit) {
+    val metrics = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
+    val density = androidx.compose.ui.unit.Density(metrics.widthPixels / 1280f, 1f)
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides density) {
+        CineMaterial(content)
+    }
+}
+
+@Composable
+private fun CineMaterial(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Accent,
@@ -78,7 +94,7 @@ fun FocusBox(
                 if (it.isFocused) onFocused()
             }
             .clip(shape)
-            .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
+            .then(if (focused) Modifier.border(3.dp, Celeste, shape) else Modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -172,8 +188,8 @@ fun WideCard(
 
 @Composable
 fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(4.dp).background(Color(0x88FFFFFF))) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp).background(Accent))
+    Box(modifier.fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp).background(Celeste))
     }
 }
 

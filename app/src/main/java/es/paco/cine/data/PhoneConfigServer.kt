@@ -92,10 +92,11 @@ button{margin-top:20px;width:100%;padding:14px;font-size:17px;font-weight:600;bo
 <h2>Cine en casa · Ajustes</h2>
 ${if (saved) "<p class=ok>Guardado. Ya puedes volver a la tele.</p>" else ""}
 <form method="post">
-<label>Ciudad (vacío = automática por internet)</label><input name="city" value="${esc(c.city)}">
+<h3>General</h3><label>Ciudad (vacío = automática por internet)</label><input name="city" value="${esc(c.city)}">
 <label>Enlace privado del calendario (iCal / .ics)</label><input name="ical" value="${esc(c.icalUrl)}" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics">
 <small>Google Calendar: Configuración &gt; tu calendario &gt; Dirección secreta en formato iCal.</small>
-<label>Cámaras Tapo: usuario de la "Cuenta de la cámara"</label><input name="camUser" value="${esc(c.camUser)}">
+<h3 id="camaras">Cámaras Tapo</h3><small>En la app Tapo: cámara &gt; Ajustes &gt; Ajustes avanzados &gt; Cuenta de la cámara.</small>
+<label>Usuario de la "Cuenta de la cámara"</label><input name="camUser" value="${esc(c.camUser)}">
 <label>Cámaras Tapo: contraseña (vacío = no cambiar)</label><input name="camPass" type="password">
 <label>IP de las cámaras, separadas por comas</label><input name="cameras" value="${esc(c.cameras.joinToString(", "))}">
 <label>Usuario del disco (vacío = invitado)</label><input name="user" value="${esc(c.user)}">

@@ -14,5 +14,9 @@ class CineApp : Application(), ImageLoaderFactory {
             .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.20).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("img")).maxSizeBytes(250L * 1024 * 1024).build() }
             .respectCacheHeaders(false)
+            .components {
+                add(es.paco.cine.data.SmbImageKeyer())
+                add(es.paco.cine.data.SmbFetcher.Factory(this@CineApp))
+            }
             .build()
 }

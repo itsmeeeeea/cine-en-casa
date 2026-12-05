@@ -70,4 +70,5 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("org.codelibs:jcifs:2.1.40")
+    implementation("com.google.zxing:core:3.5.3")
 }

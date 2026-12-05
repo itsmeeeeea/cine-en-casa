@@ -18,8 +18,7 @@ import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     data object Home : Screen
-    data object Live : Screen
-    data object Cameras : Screen
+    data class PhotoView(val index: Int) : Screen
     data class MovieDetail(val path: String) : Screen
     data class ShowDetail(val key: String) : Screen
     data object Search : Screen
@@ -46,6 +45,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _stack = MutableStateFlow<List<Screen>>(listOf(Screen.Home))
     val stack = _stack.asStateFlow()
 
+    enum class Tab { MiTv, Directo, Radio, Camaras }
+    enum class SubTab { Inicio, Series, Peliculas, Album }
+    val tab = MutableStateFlow(Tab.MiTv)
+    val subTab = MutableStateFlow(SubTab.Inicio)
+
     /** Key of the last focused card on the home screen, to put the focus back when returning. */
     var lastHomeFocus: String? = null
 
@@ -60,6 +64,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _channels = MutableStateFlow<List<es.paco.cine.data.Channel>>(emptyList())
     val channels = _channels.asStateFlow()
+    private val _radios = MutableStateFlow<List<es.paco.cine.data.Channel>>(emptyList())
+    val radios = _radios.asStateFlow()
     private val _channelsLoading = MutableStateFlow(false)
     val channelsLoading = _channelsLoading.asStateFlow()
 
@@ -187,22 +193,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_channels.value.isNotEmpty() || _channelsLoading.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _channelsLoading.value = true
-            _channels.value = runCatching { es.paco.cine.data.ChannelService.get(config.value.regionCode) }.getOrDefault(emptyList())
+            _channels.value = runCatching { es.paco.cine.data.ChannelService.tv(config.value.regionCode) }.getOrDefault(emptyList())
             _channelsLoading.value = false
         }
     }
 
+    fun loadRadios() {
+        if (_radios.value.isNotEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _radios.value = runCatching { es.paco.cine.data.ChannelService.radio() }.getOrDefault(emptyList())
+        }
+    }
+
+    private val _searchingCameras = MutableStateFlow(false)
+    val searchingCameras = _searchingCameras.asStateFlow()
+
     fun findCameras() {
+        if (_searchingCameras.value) return
         viewModelScope.launch {
-            _status.value = "Buscando cámaras en la red…"
-            val found = repo.hostsWithPort(554)
+            _searchingCameras.value = true
+            val found = es.paco.cine.data.CameraDiscovery.find(getApplication(), repo)
             _foundCameras.value = found
             if (found.isNotEmpty()) {
                 val c = config.value
                 repo.saveConfig(c.copy(cameras = (c.cameras + found).distinct()))
             }
-            _status.value = if (found.isEmpty()) "No he encontrado cámaras. Escribe su IP en Ajustes." else "Cámaras encontradas: ${found.joinToString(", ")}"
+            _searchingCameras.value = false
         }
+    }
+
+    fun removeCamera(ip: String) {
+        val c = config.value
+        repo.saveConfig(c.copy(cameras = c.cameras - ip))
     }
 
     fun saveConfig(c: es.paco.cine.data.ServerConfig) = repo.saveConfig(c)

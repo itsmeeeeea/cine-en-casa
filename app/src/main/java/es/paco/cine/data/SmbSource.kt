@@ -73,7 +73,7 @@ class SmbSource(private val config: ServerConfig) {
             try {
                 if (f.isDirectory) {
                     walk(f, segs + name, depth + 1, out, onProgress)
-                } else if (NameParser.isVideo(name) || NameParser.isSub(name)) {
+                } else if (NameParser.isVideo(name) || NameParser.isSub(name) || NameParser.isImage(name)) {
                     out += FoundFile(
                         path = (segs + name).joinToString("/"),
                         segments = segs.drop(1) + name,
@@ -91,4 +91,10 @@ class SmbSource(private val config: ServerConfig) {
 fun smbUrl(config: ServerConfig, path: String): String {
     val encoded = path.split('/').joinToString("/") { android.net.Uri.encode(it) }
     return "smb://${config.host}/$encoded"
+}
+
+/** Abre un archivo del disco para leerlo (fotos del Álbum). */
+fun openSmb(config: ServerConfig, path: String): java.io.InputStream {
+    val ctx = SmbSource.buildContext(config.user, config.password)
+    return SmbFile("smb://${config.host}/$path", ctx).inputStream
 }

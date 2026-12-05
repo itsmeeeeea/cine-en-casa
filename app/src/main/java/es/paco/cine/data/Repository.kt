@@ -102,7 +102,7 @@ class Repository private constructor(private val context: Context) {
     suspend fun smbHostsInSubnet(): List<String> = hostsWithPort(445)
 
     /** Devices in the local network with a TCP port open (445 = discos, 554 = cámaras). */
-    suspend fun hostsWithPort(port: Int): List<String> = coroutineScope {
+    suspend fun hostsWithPort(port: Int, timeoutMs: Int = 400): List<String> = coroutineScope {
         val local = runCatching {
             val cm = context.getSystemService(ConnectivityManager::class.java)
             cm.getLinkProperties(cm.activeNetwork)?.linkAddresses
@@ -114,7 +114,7 @@ class Repository private constructor(private val context: Context) {
                 val ip = "$prefix.$i"
                 if (ip == local) return@async null
                 runCatching {
-                    Socket().use { it.connect(InetSocketAddress(ip, port), 400) }
+                    Socket().use { it.connect(InetSocketAddress(ip, port), timeoutMs) }
                     ip
                 }.getOrNull()
             }
@@ -228,7 +228,10 @@ class Repository private constructor(private val context: Context) {
                 }
             }
 
+            val photos = files.filter { NameParser.isAlbumPhoto(it.path) }
+                .map { Photo(it.path, it.modified) }.sortedByDescending { it.addedAt }
             val lib = Library(
+                photos = photos,
                 movies = finalMovies.sortedBy { NameParser.normalize(it.title) },
                 shows = finalShows.sortedBy { NameParser.normalize(it.title) },
                 scannedAt = System.currentTimeMillis(),

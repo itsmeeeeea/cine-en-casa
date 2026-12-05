@@ -162,30 +162,39 @@ object WarningService {
 
 // ---------------------------------------------------------------- TV en directo
 
-data class Channel(val name: String, val url: String, val logo: String?, val referer: String?, val group: String)
+data class Channel(val name: String, val url: String, val logo: String?, val referer: String?, val group: String, val country: String = "")
 
 object ChannelService {
     private val rtve = listOf("La 1", "La 2", "24h", "Clan", "Teledeporte")
+    private val radioName = Regex("""(?i)(\bradio\b|\brne\b|\bcadena ser\b|\bcope\b|\bonda cero\b|\bfm\b)""")
 
-    /**
-     * Canales con emisión oficial en abierto (lista pública de TDTChannels, enlaces de las propias cadenas).
-     * Se quitan los que solo se emiten por YouTube.
-     */
-    fun get(regionCode: String): List<Channel> {
-        val j = httpGet("https://www.tdtchannels.com/lists/tv.json", 15_000)
-            ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyList()
+    private fun parse(url: String): List<Channel> {
+        val j = httpGet(url, 15_000)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyList()
         val all = mutableListOf<Channel>()
         for (country in j.optJSONArray("countries").objs()) {
+            val countryName = country.optString("name").let { if (it.equals("Spain", true)) "España" else it }
             for (ambit in country.optJSONArray("ambits").objs()) {
                 val group = ambit.optString("name")
                 for (c in ambit.optJSONArray("channels").objs()) {
                     val opt = c.optJSONArray("options").objs().firstOrNull {
-                        it.optString("format").equals("m3u8", true) && !it.optString("url").contains("youtube", true)
+                        val f = it.optString("format").lowercase()
+                        val u = it.optString("url")
+                        (f == "m3u8" || f == "mp3" || f == "aac" || f == "stream" || u.contains(".m3u8") || u.contains(".mp3") || u.contains(".aac")) &&
+                            !u.contains("youtube", true) && u.startsWith("http")
                     } ?: continue
-                    all += Channel(c.optString("name"), opt.optString("url"), c.optString("logo").ifBlank { null }, c.optString("referer").ifBlank { null }, group)
+                    all += Channel(c.optString("name"), opt.optString("url"), c.optString("logo").ifBlank { null }, c.optString("referer").ifBlank { null }, group, countryName)
                 }
             }
         }
+        return all
+    }
+
+    /**
+     * Televisiones con emisión oficial en abierto (lista pública de TDTChannels, enlaces de las propias cadenas).
+     * Sin YouTube y sin emisoras de radio, que van en su propia pestaña.
+     */
+    fun tv(regionCode: String): List<Channel> {
+        val all = parse("https://www.tdtchannels.com/lists/tv.json").filter { !radioName.containsMatchIn(it.name) }
         val norm = { s: String -> NameParser.normalize(s) }
         val first = rtve.mapNotNull { n -> all.firstOrNull { norm(it.name) == norm(n) } }
         val keys = Regions.regionalChannels[regionCode].orEmpty()
@@ -193,6 +202,9 @@ object ChannelService {
         val rest = all.filter { it !in first && it !in regional }
         return (first + regional + rest).distinctBy { norm(it.name) }
     }
+
+    fun radio(): List<Channel> =
+        parse("https://www.tdtchannels.com/lists/radio.json").distinctBy { NameParser.normalize(it.name) }
 }
 
 // ---------------------------------------------------------------- Calendario (iCal)

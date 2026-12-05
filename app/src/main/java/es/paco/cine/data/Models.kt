@@ -57,9 +57,13 @@ data class Show(
 }
 
 @Serializable
+data class Photo(val path: String, val addedAt: Long = 0)
+
+@Serializable
 data class Library(
     val movies: List<Movie> = emptyList(),
     val shows: List<Show> = emptyList(),
+    val photos: List<Photo> = emptyList(),
     val scannedAt: Long = 0,
 )
 

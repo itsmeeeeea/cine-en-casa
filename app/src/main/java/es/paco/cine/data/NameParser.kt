@@ -8,6 +8,8 @@ object NameParser {
         "webm", "flv", "vob", "iso", "divx", "ogm", "3gp",
     )
     val SUB_EXT = setOf("srt", "ass", "ssa", "sub", "vtt", "smi")
+    val IMG_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+    private val albumFolder = Regex("""(?i)^(album|álbum|albumes|álbumes|fotos|photos|imagenes|imágenes|fotografias|fotografías)""")
 
     private val episodeRegexes = listOf(
         Regex("""(?i)\bS(\d{1,2})[ ._-]*E(\d{1,3})"""),
@@ -24,6 +26,9 @@ object NameParser {
     fun baseName(name: String) = name.substringBeforeLast('.')
     fun isVideo(name: String) = ext(name) in VIDEO_EXT && !name.startsWith(".")
     fun isSub(name: String) = ext(name) in SUB_EXT
+    fun isImage(name: String) = ext(name) in IMG_EXT && !name.startsWith(".")
+    /** Fotos del Álbum: imágenes dentro de una carpeta llamada Álbum, Fotos… (no las carátulas de las películas). */
+    fun isAlbumPhoto(path: String) = isImage(path) && path.split('/').dropLast(1).any { albumFolder.containsMatchIn(it.trim()) }
     fun is4k(path: String) = Regex("""(?i)(2160p|\b4k\b|\buhd\b)""").containsMatchIn(path)
 
     data class EpisodeInfo(val show: String, val season: Int, val episode: Int)

@@ -48,7 +48,9 @@ class MainActivity : ComponentActivity() {
                 val status by vm.status.collectAsState()
                 val busy by vm.busy.collectAsState()
                 val homeListState = rememberLazyListState()
+                val tab by vm.tab.collectAsState()
                 BackHandler(enabled = stack.size > 1) { vm.back() }
+                BackHandler(enabled = stack.size == 1 && tab != AppViewModel.Tab.MiTv) { vm.tab.value = AppViewModel.Tab.MiTv }
                 Box(
                     Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
                         // Atrás siempre vuelve a la pantalla anterior, aunque un campo de texto tenga el foco.
@@ -63,8 +65,7 @@ class MainActivity : ComponentActivity() {
                         is Screen.MovieDetail -> MovieDetailScreen(vm, s.path)
                         is Screen.ShowDetail -> ShowDetailScreen(vm, s.key)
                         Screen.Search -> SearchScreen(vm)
-                        Screen.Live -> es.paco.cine.ui.LiveScreen(vm)
-                        Screen.Cameras -> es.paco.cine.ui.CamerasScreen(vm)
+                        is Screen.PhotoView -> es.paco.cine.ui.PhotoViewer(vm, s.index)
                         Screen.Settings -> SettingsScreen(vm)
                         is Screen.FixMatch -> FixMatchScreen(vm, s.isShow, s.id, s.query)
                     }

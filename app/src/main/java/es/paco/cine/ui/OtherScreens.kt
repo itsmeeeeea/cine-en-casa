@@ -145,99 +145,59 @@ fun SearchScreen(vm: AppViewModel) {
 fun SettingsScreen(vm: AppViewModel) {
     val cfg by vm.config.collectAsState()
     val lib by vm.library.collectAsState()
-    var host by remember { mutableStateOf(cfg.host) }
-    var user by remember { mutableStateOf(cfg.user) }
-    var pass by remember { mutableStateOf(cfg.password) }
-    var key by remember { mutableStateOf(cfg.tmdbKey) }
-    var city by remember { mutableStateOf(cfg.city) }
-    var ical by remember { mutableStateOf(cfg.icalUrl) }
-    var camUser by remember { mutableStateOf(cfg.camUser) }
-    var camPass by remember { mutableStateOf(cfg.camPass) }
-    var cams by remember { mutableStateOf(cfg.cameras.joinToString(", ")) }
+    val busy by vm.busy.collectAsState()
     val first = remember { FocusRequester() }
     val phoneUrl = remember { vm.phoneServer.address() }
     DisposableEffect(Unit) {
         vm.phoneServer.start()
         onDispose { vm.phoneServer.stop() }
     }
-    // Si se guarda desde el móvil, refrescar los campos.
-    LaunchedEffect(cfg) {
-        city = cfg.city; ical = cfg.icalUrl; camUser = cfg.camUser; camPass = cfg.camPass
-        cams = cfg.cameras.joinToString(", "); user = cfg.user; pass = cfg.password; key = cfg.tmdbKey
-    }
-
     LazyColumn(
         Modifier.fillMaxSize().background(Color.Black),
-        contentPadding = PaddingValues(start = 48.dp, top = 32.dp, end = 48.dp, bottom = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 64.dp, top = 36.dp, end = 64.dp, bottom = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { Text("Ajustes", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
         item {
-            Column(Modifier.clip(RoundedCornerShape(10.dp)).background(Surface1).padding(14.dp)) {
-                Text("Configurar desde el móvil", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    if (phoneUrl != null) "Con el móvil en la misma wifi, abre en el navegador:  $phoneUrl  (mientras esta pantalla esté abierta)"
-                    else "Conecta el Fire Stick a la wifi para poder configurarlo desde el móvil.",
-                    color = TextDim, fontSize = 14.sp,
-                )
-            }
-        }
-        item {
-            Text(
-                "Disco: " + if (cfg.host.isBlank()) "no encontrado" else "smb://${cfg.host}  ·  carpetas: ${cfg.shares.joinToString(", ").ifBlank { "ninguna" }}",
-                color = TextDim, fontSize = 15.sp,
-            )
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvButton("Buscar el disco automáticamente", { vm.saveSettings(cfg.copy(host = "", shares = emptyList(), user = user, password = pass), true) }, Modifier.focusRequester(first), primary = true)
-                TvButton("Actualizar biblioteca", { vm.rescan() })
-            }
-        }
-        if (cfg.availableShares.isNotEmpty()) {
-            item { Text("Carpetas del disco que lee la app (pulsa para activar o quitar):", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    cfg.availableShares.forEach { sh ->
-                        TvButton((if (sh in cfg.shares) "✓ " else "") + sh, { vm.toggleShare(sh) }, primary = sh in cfg.shares)
-                    }
+            Row(
+                Modifier.clip(RoundedCornerShape(12.dp)).background(Surface1).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (phoneUrl != null) QrCode(phoneUrl, 130)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Cambiar los ajustes desde el móvil", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (phoneUrl != null) "Escanea el código con la cámara del móvil (conectado a la misma wifi) o abre $phoneUrl. Ahí puedes escribir la ciudad, el calendario, las cámaras, el disco y la clave de TMDB. Funciona mientras esta pantalla esté abierta."
+                        else "Conecta el Fire Stick a la wifi para poder configurarlo desde el móvil.",
+                        color = TextDim, fontSize = 14.sp,
+                    )
                 }
             }
         }
-        item { Text("Solo si la búsqueda automática falla:", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
-        item { TvTextField("Dirección del router (ej. 192.168.1.1)", host, { host = it }, Modifier.width(520.dp)) }
-        item { TvTextField("Usuario del disco (vacío = invitado)", user, { user = it }, Modifier.width(520.dp)) }
-        item { TvTextField("Contraseña del disco", pass, { pass = it }, Modifier.width(520.dp), password = true) }
         item {
-            TvTextField(
-                "Clave de TMDB" + if (BuildConfig.TMDB_KEY.isNotBlank()) " (ya incluida, opcional)" else "",
-                key, { key = it.trim() }, Modifier.width(520.dp),
-            )
-        }
-        item { Text("Ubicación, calendario y cámaras:", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
-        item { TvTextField("Ciudad (vacío = automática)", city, { city = it }, Modifier.width(520.dp)) }
-        item { TvTextField("Enlace privado del calendario (iCal)", ical, { ical = it.trim() }, Modifier.width(520.dp)) }
-        item { TvTextField("Cámaras Tapo: usuario (Cuenta de la cámara)", camUser, { camUser = it }, Modifier.width(520.dp)) }
-        item { TvTextField("Cámaras Tapo: contraseña", camPass, { camPass = it }, Modifier.width(520.dp), password = true) }
-        item { TvTextField("IP de las cámaras, separadas por comas", cams, { cams = it }, Modifier.width(520.dp)) }
-        item {
-            TvButton("Guardar y actualizar", {
-                val c0 = vm.config.value
-                vm.saveConfig(c0.copy(
-                    icalUrl = ical, camUser = camUser.trim(), camPass = camPass,
-                    cameras = cams.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-                ))
-                if (city.trim() != c0.city) vm.setCity(city.trim()) else vm.refreshExtras()
-                vm.saveSettings(vm.config.value.copy(host = host.trim(), shares = if (host.trim() == cfg.host) cfg.shares else emptyList(), user = user.trim(), password = pass, tmdbKey = key), true)
-                vm.back()
-            })
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Disco: " + if (cfg.host.isBlank()) "no encontrado" else cfg.host, color = Color(0xFFDDDDDD), fontSize = 15.sp)
+                Text("Biblioteca: ${lib.movies.size} películas, ${lib.shows.size} series, ${lib.photos.size} fotos", color = Color(0xFFDDDDDD), fontSize = 15.sp)
+                Text("Ciudad: " + cfg.city.ifBlank { "automática" }, color = Color(0xFFDDDDDD), fontSize = 15.sp)
+                Text("Calendario: " + if (cfg.icalUrl.isBlank()) "sin configurar" else "configurado", color = Color(0xFFDDDDDD), fontSize = 15.sp)
+                Text("Carátulas (TMDB): " + if (vm.repo.tmdbKey.isBlank()) "falta la clave" else "activadas", color = Color(0xFFDDDDDD), fontSize = 15.sp)
+            }
         }
         item {
-            Text(
-                "Versión ${BuildConfig.VERSION_NAME}  ·  ${lib.movies.size} películas, ${lib.shows.size} series  ·  Datos de películas: TMDB",
-                color = Color(0xFF777780), fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp),
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill(if (busy) "Actualizando…" else "Actualizar biblioteca", onClick = { vm.rescan() }, modifier = Modifier.focusRequester(first))
+                Pill("Buscar el disco otra vez", onClick = { vm.saveSettings(cfg.copy(host = "", shares = emptyList()), true) })
+            }
         }
+        if (cfg.availableShares.isNotEmpty()) {
+            item { Text("Carpetas del disco que lee la app (pulsa para activar o quitar):", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    cfg.availableShares.forEach { sh -> Pill((if (sh in cfg.shares) "✓ " else "") + sh, selected = sh in cfg.shares, onClick = { vm.toggleShare(sh) }) }
+                }
+            }
+        }
+        item { Text("Versión ${BuildConfig.VERSION_NAME}  ·  Datos de películas: TMDB  ·  Tiempo: Open-Meteo  ·  Avisos: AEMET", color = Color(0xFF777780), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
