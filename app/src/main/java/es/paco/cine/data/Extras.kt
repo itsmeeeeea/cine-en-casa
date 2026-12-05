@@ -229,7 +229,7 @@ object CalendarService {
         return out.sortedBy { it.start }.take(4)
     }
 
-    private fun unescape(s: String) = s.replace("\\,", ",").replace("\;", ";").replace("\\n", " ").replace("\\N", " ")
+    private fun unescape(s: String) = s.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\N", " ")
 
     private fun parseDate(line: String): Pair<LocalDateTime, Boolean>? {
         val params = line.substringBefore(':')
