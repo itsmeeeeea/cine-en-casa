@@ -33,7 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +69,7 @@ fun TvTextField(
     password: Boolean = false,
     onDone: () -> Unit = {},
 ) {
+    val focusManager = LocalFocusManager.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -72,14 +80,24 @@ fun TvTextField(
             keyboardType = if (password) KeyboardType.Password else KeyboardType.Text,
             imeAction = ImeAction.Done,
         ),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        keyboardActions = KeyboardActions(onDone = {
+            onDone()
+            focusManager.moveFocus(FocusDirection.Down)
+        }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Color.White, unfocusedTextColor = Color.White,
             focusedBorderColor = Color.White, unfocusedBorderColor = Color(0x66FFFFFF),
             focusedLabelColor = Color.White, unfocusedLabelColor = TextDim,
             cursorColor = Accent,
         ),
-        modifier = modifier,
+        modifier = modifier.onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (e.key) {
+                Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                else -> false
+            }
+        },
     )
 }
 
@@ -89,13 +107,13 @@ fun SearchScreen(vm: AppViewModel) {
     val prog by vm.progress.collectAsState()
     var query by remember { mutableStateOf("") }
     val fieldFocus = remember { FocusRequester() }
-    val results: List<Any> = remember(query, lib) {
+    val index: List<Pair<Any, String>> = remember(lib) {
+        lib.movies.map { m -> m to NameParser.normalize((listOf(m.title, m.fileTitle, m.director.orEmpty()) + m.cast + m.genres).joinToString(" | ")) } +
+            lib.shows.map { s -> s to NameParser.normalize((listOf(s.title) + s.cast + s.genres).joinToString(" | ")) }
+    }
+    val results: List<Any> = remember(query, index) {
         val q = NameParser.normalize(query)
-        if (q.isBlank()) emptyList() else {
-            fun matches(vararg fields: String?) = fields.any { it != null && NameParser.normalize(it).contains(q) }
-            lib.movies.filter { matches(it.title, it.fileTitle, it.director, *it.cast.toTypedArray(), *it.genres.toTypedArray()) } +
-                lib.shows.filter { matches(it.title, *it.cast.toTypedArray(), *it.genres.toTypedArray()) }
-        }
+        if (q.isBlank()) emptyList() else index.filter { it.second.contains(q) }.map { it.first }.take(120)
     }
     Column(Modifier.fillMaxSize().background(Color.Black).padding(start = 48.dp, top = 32.dp, end = 48.dp)) {
         Text("Buscar", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -109,7 +127,7 @@ fun SearchScreen(vm: AppViewModel) {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            items(results) { item ->
+            items(results, key = { if (it is Movie) "m:" + it.path else "s:" + (it as Show).key }) { item ->
                 when (item) {
                     is Movie -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.navigate(Screen.MovieDetail(item.path)) }, {},
                         progress = prog[item.path]?.takeIf { it.inProgress }?.fraction, watched = prog[item.path]?.watched == true)

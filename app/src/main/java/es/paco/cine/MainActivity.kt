@@ -18,6 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import es.paco.cine.ui.AppViewModel
@@ -41,10 +47,19 @@ class MainActivity : ComponentActivity() {
                 val stack by vm.stack.collectAsState()
                 val status by vm.status.collectAsState()
                 val busy by vm.busy.collectAsState()
+                val homeListState = rememberLazyListState()
                 BackHandler(enabled = stack.size > 1) { vm.back() }
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
+                        // Atrás siempre vuelve a la pantalla anterior, aunque un campo de texto tenga el foco.
+                        if (e.key == Key.Back && stack.size > 1) {
+                            if (e.type == KeyEventType.KeyUp) vm.back()
+                            true
+                        } else false
+                    },
+                ) {
                     when (val s = stack.last()) {
-                        Screen.Home -> HomeScreen(vm)
+                        Screen.Home -> HomeScreen(vm, homeListState)
                         is Screen.MovieDetail -> MovieDetailScreen(vm, s.path)
                         is Screen.ShowDetail -> ShowDetailScreen(vm, s.key)
                         Screen.Search -> SearchScreen(vm)

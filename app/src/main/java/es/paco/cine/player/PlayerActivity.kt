@@ -152,15 +152,20 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun releasePlayer() {
-        player?.let {
-            it.setEventListener(null)
-            it.stop()
-            it.detachViews()
-            it.release()
-        }
-        libVlc?.release()
+        val p = player
+        val vlc = libVlc
         player = null
         libVlc = null
+        p?.setEventListener(null)
+        p?.detachViews()
+        // Parar libVLC con un disco de red puede tardar: se hace fuera del hilo principal para no bloquear la app.
+        Thread {
+            runCatching {
+                p?.stop()
+                p?.release()
+                vlc?.release()
+            }
+        }.start()
     }
 
     private fun startItem(i: Int, startAt: Long) {

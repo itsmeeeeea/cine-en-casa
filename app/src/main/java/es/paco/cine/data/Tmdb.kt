@@ -11,7 +11,7 @@ class Tmdb(private val key: String) {
 
     val enabled get() = key.isNotBlank()
 
-    private fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject? {
+    private fun get(path: String, params: Map<String, String> = emptyMap(), attempt: Int = 0): JSONObject? {
         if (!enabled) return null
         val all = params.toMutableMap()
         all.putIfAbsent("language", lang)
@@ -24,9 +24,9 @@ class Tmdb(private val key: String) {
         if (bearer) conn.setRequestProperty("Authorization", "Bearer $key")
         conn.setRequestProperty("Accept", "application/json")
         return try {
-            if (conn.responseCode == 429) {
-                Thread.sleep(1500)
-                return get(path, params)
+            if (conn.responseCode == 429 && attempt < 3) {
+                Thread.sleep(1500L * (attempt + 1))
+                return get(path, params, attempt + 1)
             }
             if (conn.responseCode !in 200..299) return null
             JSONObject(conn.inputStream.bufferedReader().readText())

@@ -37,6 +37,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _stack = MutableStateFlow<List<Screen>>(listOf(Screen.Home))
     val stack = _stack.asStateFlow()
 
+    /** Key of the last focused card on the home screen, to put the focus back when returning. */
+    var lastHomeFocus: String? = null
+
     private val _status = MutableStateFlow<String?>(null)
     val status = _status.asStateFlow()
 
