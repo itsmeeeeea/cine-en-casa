@@ -1,0 +1,219 @@
+package es.paco.cine.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+
+val Accent = Color(0xFFE50914)
+val Surface1 = Color(0xFF1C1C22)
+val TextDim = Color(0xFFB8B8C0)
+
+@Composable
+fun CineTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Accent,
+            background = Color.Black,
+            surface = Surface1,
+            onSurface = Color.White,
+            onBackground = Color.White,
+        ),
+        content = content,
+    )
+}
+
+/** Box that grows and gets a white border when it has the remote's focus. */
+@Composable
+fun FocusBox(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(8.dp),
+    focusedScale: Float = 1.08f,
+    onFocused: () -> Unit = {},
+    content: @Composable BoxScope.(focused: Boolean) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) focusedScale else 1f, label = "scale")
+    Box(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clip(shape)
+            .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+    ) { content(focused) }
+}
+
+@Composable
+fun TvButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+) {
+    FocusBox(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(50), focusedScale = 1.06f) { focused ->
+        Text(
+            text = text,
+            color = if (focused) Color.Black else Color.White,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+            modifier = Modifier
+                .background(
+                    when {
+                        focused -> Color.White
+                        primary -> Accent
+                        else -> Color(0x33FFFFFF)
+                    },
+                )
+                .padding(horizontal = 22.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+fun PosterCard(
+    title: String,
+    poster: String?,
+    onClick: () -> Unit,
+    onFocused: () -> Unit,
+    modifier: Modifier = Modifier,
+    progress: Float? = null,
+    watched: Boolean = false,
+    badge: String? = null,
+    width: Dp = 130.dp,
+) {
+    FocusBox(onClick = onClick, onFocused = onFocused, modifier = modifier.width(width).height(width * 1.5f)) {
+        Box(Modifier.fillMaxSize().background(Surface1)) {
+            if (poster != null) {
+                AsyncImage(model = poster, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Text(
+                    title, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.Center).padding(8.dp),
+                )
+            }
+            if (watched) Tag("✓ Vista", Modifier.align(Alignment.TopEnd).padding(4.dp))
+            if (badge != null) Tag(badge, Modifier.align(Alignment.TopStart).padding(4.dp), Accent)
+            if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+@Composable
+fun WideCard(
+    title: String,
+    subtitle: String,
+    image: String?,
+    onClick: () -> Unit,
+    onFocused: () -> Unit,
+    progress: Float?,
+    modifier: Modifier = Modifier,
+    width: Dp = 260.dp,
+) {
+    Column(modifier.width(width)) {
+        FocusBox(onClick = onClick, onFocused = onFocused, modifier = Modifier.width(width).height(width * 9 / 16)) {
+            Box(Modifier.fillMaxSize().background(Surface1)) {
+                if (image != null) AsyncImage(model = image, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(
+                    Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))),
+                )
+                Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                    Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (subtitle.isNotBlank()) Text(subtitle, color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
+            }
+        }
+    }
+}
+
+@Composable
+fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(4.dp).background(Color(0x88FFFFFF))) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(4.dp).background(Accent))
+    }
+}
+
+@Composable
+fun Tag(text: String, modifier: Modifier = Modifier, color: Color = Color(0xCC000000)) {
+    Text(
+        text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(color).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+fun Backdrop(url: String?, modifier: Modifier = Modifier) {
+    Box(modifier) {
+        if (url != null) {
+            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xF2000000), Color(0x99000000), Color(0x22000000)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black)))
+    }
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = modifier.padding(start = 48.dp, bottom = 8.dp, top = 4.dp))
+}
+
+fun formatTime(ms: Long): String {
+    val total = ms / 1000
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+fun formatRuntime(min: Int?): String = when {
+    min == null -> ""
+    min >= 60 -> "${min / 60} h ${min % 60} min"
+    else -> "$min min"
+}
+
+@Composable
+fun Gap(size: Dp) = androidx.compose.foundation.layout.Spacer(Modifier.size(size))

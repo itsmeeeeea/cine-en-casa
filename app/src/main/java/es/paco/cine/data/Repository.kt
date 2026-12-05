@@ -1,0 +1,227 @@
+package es.paco.cine.data
+
+import android.content.Context
+import android.net.ConnectivityManager
+import es.paco.cine.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.net.Inet4Address
+
+class Repository private constructor(private val context: Context) {
+    companion object {
+        @Volatile private var instance: Repository? = null
+        fun get(context: Context): Repository =
+            instance ?: synchronized(this) { instance ?: Repository(context.applicationContext).also { instance = it } }
+    }
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    private val libraryFile = File(context.filesDir, "library.json")
+    private val progressFile = File(context.filesDir, "progress.json")
+    private val configFile = File(context.filesDir, "config.json")
+
+    private val _library = MutableStateFlow(load(libraryFile) ?: Library())
+    val library: StateFlow<Library> = _library.asStateFlow()
+
+    private val _progress = MutableStateFlow<Map<String, Progress>>(load(progressFile) ?: emptyMap())
+    val progress: StateFlow<Map<String, Progress>> = _progress.asStateFlow()
+
+    private val _config = MutableStateFlow(load(configFile) ?: ServerConfig())
+    val config: StateFlow<ServerConfig> = _config.asStateFlow()
+
+    val tmdbKey: String get() = _config.value.tmdbKey.ifBlank { BuildConfig.TMDB_KEY }
+
+    private inline fun <reified T> load(file: File): T? =
+        runCatching { json.decodeFromString<T>(file.readText()) }.getOrNull()
+
+    private inline fun <reified T> save(file: File, value: T) {
+        runCatching {
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(json.encodeToString(value))
+            tmp.renameTo(file)
+        }
+    }
+
+    fun saveConfig(c: ServerConfig) {
+        _config.value = c
+        save(configFile, c)
+    }
+
+    // ---------- Progress ----------
+
+    @Synchronized
+    fun updateProgress(path: String, positionMs: Long, durationMs: Long) {
+        if (durationMs <= 0) return
+        val watched = positionMs > durationMs * 0.92 || durationMs - positionMs < 180_000 && positionMs > durationMs / 2
+        val p = Progress(if (watched) 0 else positionMs, durationMs, watched, System.currentTimeMillis())
+        _progress.value = _progress.value + (path to p)
+        save(progressFile, _progress.value)
+    }
+
+    @Synchronized
+    fun setWatched(paths: List<String>, watched: Boolean) {
+        val now = System.currentTimeMillis()
+        val m = _progress.value.toMutableMap()
+        for (p in paths) {
+            val old = m[p] ?: Progress()
+            m[p] = old.copy(watched = watched, positionMs = 0, updatedAt = now)
+        }
+        _progress.value = m
+        save(progressFile, m)
+    }
+
+    // ---------- Discovery ----------
+
+    /** Candidate router addresses: the default gateway first, then the usual ones. */
+    fun candidateHosts(): List<String> {
+        val out = mutableListOf<String>()
+        runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            val lp = cm.getLinkProperties(cm.activeNetwork)
+            lp?.routes?.filter { it.isDefaultRoute }?.mapNotNull { it.gateway as? Inet4Address }?.forEach {
+                out += it.hostAddress!!
+            }
+        }
+        out += listOf("192.168.1.1", "192.168.0.1", "192.168.1.254")
+        return out.distinct()
+    }
+
+    data class Discovery(val host: String, val shares: List<String>)
+
+    suspend fun discover(user: String = "", password: String = ""): Result<Discovery> = withContext(Dispatchers.IO) {
+        var lastError: Exception? = null
+        for (host in candidateHosts()) {
+            try {
+                val shares = SmbSource.listShares(host, user, password)
+                if (shares.isNotEmpty()) return@withContext Result.success(Discovery(host, shares))
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        Result.failure(lastError ?: IllegalStateException("No se encontró ningún disco compartido"))
+    }
+
+    // ---------- Scan ----------
+
+    suspend fun scan(onStatus: (String) -> Unit): Result<Library> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cfg = _config.value
+            onStatus("Leyendo el disco…")
+            val files = SmbSource(cfg).scan { onStatus("Leyendo: $it") }
+            val subsByDir = files.filter { NameParser.isSub(it.path) }.groupBy { it.path.substringBeforeLast('/') }
+            val videos = files.filter { NameParser.isVideo(it.path) && (it.size == 0L || it.size > 30_000_000L) }
+
+            fun subsFor(f: FoundFile): List<String> {
+                val dir = f.path.substringBeforeLast('/')
+                val base = NameParser.baseName(f.path.substringAfterLast('/'))
+                val inDir = subsByDir[dir].orEmpty()
+                val videosInDir = videos.count { it.path.substringBeforeLast('/') == dir }
+                return inDir.filter {
+                    val sb = it.path.substringAfterLast('/')
+                    sb.startsWith(base, ignoreCase = true) || videosInDir == 1
+                }.map { it.path }
+            }
+
+            val old = _library.value
+            val oldMovies = old.movies.associateBy { it.path }
+            val oldShows = old.shows.associateBy { it.key }
+            val tmdb = Tmdb(tmdbKey)
+
+            val movies = mutableListOf<Movie>()
+            val episodesByShow = linkedMapOf<String, MutableList<Pair<String, Episode>>>()
+
+            for (f in videos) {
+                val ep = NameParser.parseEpisode(f.segments)
+                    ?.takeIf { NameParser.isInSeriesFolder(f.segments) || !it.show.isBlank() }
+                if (ep != null) {
+                    val key = NameParser.normalize(ep.show)
+                    episodesByShow.getOrPut(key) { mutableListOf() } += ep.show to Episode(
+                        path = f.path, season = ep.season, episode = ep.episode,
+                        addedAt = f.modified, subtitles = subsFor(f), is4k = NameParser.is4k(f.path),
+                    )
+                } else {
+                    val info = NameParser.parseMovie(f.segments)
+                    movies += Movie(
+                        path = f.path, fileTitle = info.title, title = info.title, year = info.year,
+                        addedAt = f.modified, subtitles = subsFor(f), is4k = NameParser.is4k(f.path),
+                    )
+                }
+            }
+
+            // Metadata for movies (reuse what we already know).
+            val total = movies.size + episodesByShow.size
+            var done = 0
+            val finalMovies = movies.map { m ->
+                done++
+                val prev = oldMovies[m.path]
+                if (prev?.tmdbId != null) {
+                    prev.copy(subtitles = m.subtitles, addedAt = m.addedAt)
+                } else {
+                    onStatus("Buscando carátulas ($done/$total): ${m.title}")
+                    val id = runCatching { tmdb.findMovie(m.title, m.year) }.getOrNull()
+                    if (id != null) runCatching { tmdb.movieDetails(m, id) }.getOrDefault(m) else m
+                }
+            }
+
+            val finalShows = episodesByShow.map { (key, list) ->
+                done++
+                val name = list.first().first
+                val episodes = list.map { it.second }.sortedWith(compareBy({ it.season }, { it.episode }))
+                val prev = oldShows[key]
+                val base = Show(key = key, title = name, episodes = episodes)
+                val prevEpisodes = prev?.episodes?.associateBy { it.path }.orEmpty()
+                val allKnown = prev?.tmdbId != null && episodes.all { prevEpisodes[it.path]?.title?.isNotBlank() == true }
+                when {
+                    prev?.tmdbId != null && allKnown ->
+                        prev.copy(episodes = episodes.map { e -> prevEpisodes[e.path]!!.copy(subtitles = e.subtitles, addedAt = e.addedAt) })
+                    prev?.tmdbId != null -> {
+                        onStatus("Actualizando episodios ($done/$total): ${prev.title}")
+                        runCatching { tmdb.showDetails(prev.copy(episodes = episodes), prev.tmdbId) }.getOrDefault(prev.copy(episodes = episodes))
+                    }
+                    else -> {
+                        onStatus("Buscando carátulas ($done/$total): $name")
+                        val id = runCatching { tmdb.findShow(name, null) }.getOrNull()
+                        if (id != null) runCatching { tmdb.showDetails(base, id) }.getOrDefault(base) else base
+                    }
+                }
+            }
+
+            val lib = Library(
+                movies = finalMovies.sortedBy { NameParser.normalize(it.title) },
+                shows = finalShows.sortedBy { NameParser.normalize(it.title) },
+                scannedAt = System.currentTimeMillis(),
+            )
+            _library.value = lib
+            save(libraryFile, lib)
+            lib
+        }
+    }
+
+    // ---------- Manual fixes ----------
+
+    suspend fun rematchMovie(movie: Movie, tmdbId: Int) = withContext(Dispatchers.IO) {
+        val updated = Tmdb(tmdbKey).movieDetails(movie.copy(manualMatch = true), tmdbId)
+        val lib = _library.value.let { l -> l.copy(movies = l.movies.map { if (it.path == movie.path) updated else it }) }
+        _library.value = lib
+        save(libraryFile, lib)
+        updated
+    }
+
+    suspend fun rematchShow(show: Show, tmdbId: Int) = withContext(Dispatchers.IO) {
+        val updated = Tmdb(tmdbKey).showDetails(show.copy(manualMatch = true), tmdbId)
+        val lib = _library.value.let { l -> l.copy(shows = l.shows.map { if (it.key == show.key) updated else it }) }
+        _library.value = lib
+        save(libraryFile, lib)
+        updated
+    }
+
+    fun searchTmdb(query: String, isShow: Boolean): List<Tmdb.SearchResult> {
+        val t = Tmdb(tmdbKey)
+        return if (isShow) t.searchShows(query) else t.searchMovies(query)
+    }
+}
