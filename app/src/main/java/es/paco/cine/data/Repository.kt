@@ -121,7 +121,11 @@ class Repository private constructor(private val context: Context) {
     suspend fun discover(user: String = "", password: String = ""): Result<Discovery> = withContext(Dispatchers.IO) {
         var lastError: Exception? = null
         val found = mutableListOf<Discovery>()
-        val hosts = (smbHostsInSubnet() + candidateHosts()).distinct()
+        // LaCie CloudBox answers to the network name "CloudBox".
+        val byName = listOf("CloudBox", "cloudbox.local").mapNotNull { name ->
+            runCatching { SmbSource.buildContext("", "").nameServiceClient.getByName(name).hostAddress }.getOrNull()
+        }
+        val hosts = (byName + smbHostsInSubnet() + candidateHosts()).distinct()
         for (host in hosts) {
             try {
                 val shares = SmbSource.listShares(host, user, password)
