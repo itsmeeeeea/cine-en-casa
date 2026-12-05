@@ -12,6 +12,11 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 class Repository private constructor(private val context: Context) {
     companion object {
@@ -93,17 +98,42 @@ class Repository private constructor(private val context: Context) {
 
     data class Discovery(val host: String, val shares: List<String>)
 
+    /** Devices in the local network with the SMB port (445) open, e.g. a network disk. */
+    private suspend fun smbHostsInSubnet(): List<String> = coroutineScope {
+        val local = runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            cm.getLinkProperties(cm.activeNetwork)?.linkAddresses
+                ?.map { it.address }?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress
+        }.getOrNull() ?: return@coroutineScope emptyList()
+        val prefix = local.substringBeforeLast('.')
+        (1..254).map { i ->
+            async(Dispatchers.IO) {
+                val ip = "$prefix.$i"
+                if (ip == local) return@async null
+                runCatching {
+                    Socket().use { it.connect(InetSocketAddress(ip, 445), 400) }
+                    ip
+                }.getOrNull()
+            }
+        }.awaitAll().filterNotNull()
+    }
+
     suspend fun discover(user: String = "", password: String = ""): Result<Discovery> = withContext(Dispatchers.IO) {
         var lastError: Exception? = null
-        for (host in candidateHosts()) {
+        val found = mutableListOf<Discovery>()
+        val hosts = (smbHostsInSubnet() + candidateHosts()).distinct()
+        for (host in hosts) {
             try {
                 val shares = SmbSource.listShares(host, user, password)
-                if (shares.isNotEmpty()) return@withContext Result.success(Discovery(host, shares))
+                if (shares.isNotEmpty()) found += Discovery(host, shares)
             } catch (e: Exception) {
                 lastError = e
             }
         }
-        Result.failure(lastError ?: IllegalStateException("No se encontró ningún disco compartido"))
+        // Prefer a device that is not the router (a network disk), then the router.
+        val best = found.firstOrNull { it.host !in candidateHosts() } ?: found.firstOrNull()
+        if (best != null) Result.success(best)
+        else Result.failure(lastError ?: IllegalStateException("No se encontró ningún disco compartido"))
     }
 
     // ---------- Scan ----------
