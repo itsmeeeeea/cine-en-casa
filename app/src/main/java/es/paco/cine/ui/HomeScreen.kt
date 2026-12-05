@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -63,9 +64,8 @@ private fun HeroBanner(heroState: State<Hero?>, libSummary: String) {
         delay(220)
         value = heroState.value
     }
-    Box(Modifier.fillMaxWidth().height(380.dp)) {
-        Backdrop(hero?.backdrop, Modifier.fillMaxSize())
-        Column(Modifier.padding(start = 48.dp, top = 28.dp, end = 400.dp).height(190.dp)) {
+    Box(Modifier.fillMaxWidth().height(218.dp)) {
+        Column(Modifier.padding(start = 48.dp, top = 28.dp, end = 440.dp).height(190.dp)) {
             val h = hero
             if (h == null) {
                 Text("Cine en casa", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
@@ -147,6 +147,7 @@ fun HomeScreen(vm: AppViewModel, listState: LazyListState) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HeroBanner(heroState, summary)
+        CornerInfo(vm, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 28.dp))
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = 60.dp),
@@ -157,6 +158,8 @@ fun HomeScreen(vm: AppViewModel, listState: LazyListState) {
                 Row(Modifier.padding(start = 48.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val noRows = continueItems.isEmpty() && recent.isEmpty()
                     TvButton("Buscar", { vm.lastHomeFocus = "menu|search"; vm.navigate(Screen.Search) }, rememberRestoringFocus("menu|search", noRows))
+                    TvButton("TV en directo", { vm.lastHomeFocus = "menu|tv"; vm.navigate(Screen.Live) }, rememberRestoringFocus("menu|tv", false))
+                    TvButton("Cámaras", { vm.lastHomeFocus = "menu|cams"; vm.navigate(Screen.Cameras) }, rememberRestoringFocus("menu|cams", false))
                     TvButton(if (busy) "Actualizando…" else "Actualizar biblioteca", { vm.rescan() }, rememberRestoringFocus("menu|scan", false))
                     TvButton("Ajustes", { vm.lastHomeFocus = "menu|settings"; vm.navigate(Screen.Settings) }, rememberRestoringFocus("menu|settings", false))
                 }

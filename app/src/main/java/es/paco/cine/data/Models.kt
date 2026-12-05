@@ -82,6 +82,18 @@ data class ServerConfig(
     val user: String = "",
     val password: String = "",
     val tmdbKey: String = "",
+    // Ubicación (para el tiempo, los avisos y el canal autonómico)
+    val city: String = "",
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val regionCode: String = "",
+    // Calendario (enlace iCal privado)
+    val icalUrl: String = "",
+    // Cámaras Tapo ("Cuenta de la cámara")
+    val camUser: String = "",
+    val camPass: String = "",
+    val cameras: List<String> = emptyList(),
+    val audioDelayMs: Long = 0,
 )
 
 /** Something that can be played: a movie or an episode. */
@@ -91,6 +103,9 @@ data class Playable(
     val title: String,
     val subtitle: String,
     val subtitles: List<String>,
+    /** Direct URL for live streams (TV, cameras). When set, path is only an id. */
+    val url: String? = null,
+    val referer: String? = null,
 )
 
 fun tmdbImage(path: String?, size: String): String? =

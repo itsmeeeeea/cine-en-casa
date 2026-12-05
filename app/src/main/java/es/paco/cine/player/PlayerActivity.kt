@@ -10,6 +10,14 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +59,6 @@ import es.paco.cine.ui.CineTheme
 import es.paco.cine.ui.FocusBox
 import es.paco.cine.ui.ProgressLine
 import es.paco.cine.ui.TextDim
-import es.paco.cine.ui.TvButton
 import es.paco.cine.ui.formatTime
 import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
@@ -67,12 +74,21 @@ class PlayerActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_ITEMS = "items"
         private const val EXTRA_START = "start"
+        private const val EXTRA_LIVE = "live"
         private val SUB_SIZES = listOf("Pequeño" to 20, "Normal" to 16, "Grande" to 12, "Muy grande" to 9)
 
         fun start(ctx: Context, items: List<Playable>, startMs: Long) {
             val i = Intent(ctx, PlayerActivity::class.java)
                 .putExtra(EXTRA_ITEMS, Json.encodeToString(items))
                 .putExtra(EXTRA_START, startMs)
+            ctx.startActivity(i)
+        }
+
+        /** Directo (TV o cámaras): sin avanzar ni guardar progreso; ▲▼ cambia de canal. */
+        fun startLive(ctx: Context, items: List<Playable>, index: Int) {
+            val i = Intent(ctx, PlayerActivity::class.java)
+                .putExtra(EXTRA_ITEMS, Json.encodeToString(items))
+                .putExtra(EXTRA_LIVE, index)
             ctx.startActivity(i)
         }
     }
@@ -95,6 +111,7 @@ class PlayerActivity : ComponentActivity() {
     private var toast by mutableStateOf<String?>(null)
     private var lastInteraction by mutableLongStateOf(System.currentTimeMillis())
 
+    private var live = false
     private var pendingSeek = 0L
     private var lastSaved = 0L
     private val prefs by lazy { getSharedPreferences("player", MODE_PRIVATE) }
@@ -103,9 +120,17 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         repo = Repository.get(this)
+        audioDelayMs = repo.config.value.audioDelayMs
         items = Json.decodeFromString(intent.getStringExtra(EXTRA_ITEMS) ?: "[]")
         pendingSeek = intent.getLongExtra(EXTRA_START, 0)
         if (items.isEmpty()) { finish(); return }
+        val liveIndex = intent.getIntExtra(EXTRA_LIVE, -1)
+        if (liveIndex >= 0) {
+            live = true
+            index = liveIndex.coerceIn(0, items.size - 1)
+            controlsVisible = false
+            toast = items[index].title
+        }
 
         val root = FrameLayout(this)
         root.setBackgroundColor(android.graphics.Color.BLACK)
@@ -179,10 +204,12 @@ class PlayerActivity : ComponentActivity() {
         timeMs = 0
         lengthMs = 0
         pendingSeek = startAt
-        val media = Media(vlc, Uri.parse(smbUrl(cfg, item.path)))
+        val media = Media(vlc, Uri.parse(item.url ?: smbUrl(cfg, item.path)))
         media.setHWDecoderEnabled(true, false)
-        media.addOption(":network-caching=3000")
-        if (cfg.user.isNotBlank()) {
+        media.addOption(if (live) ":network-caching=1500" else ":network-caching=3000")
+        item.referer?.let { media.addOption(":http-referrer=$it") }
+        if (item.url != null && item.url.startsWith("rtsp")) media.addOption(":rtsp-tcp")
+        if (item.url == null && cfg.user.isNotBlank()) {
             media.addOption(":smb-user=${cfg.user}")
             media.addOption(":smb-pwd=${cfg.password}")
         }
@@ -200,10 +227,11 @@ class PlayerActivity : ComponentActivity() {
             MediaPlayer.Event.Playing -> {
                 playing = true
                 buffering = false
-                if (pendingSeek > 0) {
+                if (pendingSeek > 0 && !live) {
                     p.time = pendingSeek
                     pendingSeek = 0
                 }
+                p.setAudioDelay(audioDelayMs * 1000)
             }
             MediaPlayer.Event.Paused -> { playing = false; saveProgress(force = true) }
             MediaPlayer.Event.Buffering -> buffering = ev.buffering < 100f
@@ -213,7 +241,9 @@ class PlayerActivity : ComponentActivity() {
                 if (buffering && ev.timeChanged > 0) buffering = false
                 saveProgress(force = false)
             }
-            MediaPlayer.Event.EndReached -> {
+            MediaPlayer.Event.EndReached -> if (live) {
+                error = "La emisión se ha cortado. Pulsa ▲ o ▼ para cambiar de canal."
+            } else {
                 val len = if (lengthMs > 0) lengthMs else timeMs
                 repo.updateProgress(items[index].path, len, len)
                 if (index + 1 < items.size) {
@@ -223,13 +253,15 @@ class PlayerActivity : ComponentActivity() {
             }
             MediaPlayer.Event.EncounteredError -> {
                 buffering = false
-                error = "No se puede reproducir este archivo. Comprueba que el disco sigue conectado al router."
+                error = if (live) "No se puede ver \"${items[index].title}\" ahora mismo. Pulsa ▲ o ▼ para cambiar."
+                else "No se puede reproducir este archivo. Comprueba que el disco sigue conectado al router."
                 controlsVisible = true
             }
         }
     }
 
     private fun saveProgress(force: Boolean) {
+        if (live) return
         val now = System.currentTimeMillis()
         if (!force && now - lastSaved < 10_000) return
         val p = player ?: return
@@ -242,6 +274,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun seekBy(deltaMs: Long) {
+        if (live) return
         val p = player ?: return
         val target = (p.time + deltaMs).coerceIn(0, if (lengthMs > 0) lengthMs - 2000 else Long.MAX_VALUE)
         p.time = target
@@ -253,6 +286,22 @@ class PlayerActivity : ComponentActivity() {
         val p = player ?: return
         if (p.isPlaying) p.pause() else p.play()
         showControls()
+    }
+
+    private var audioDelayMs by mutableLongStateOf(0L)
+
+    private fun changeAudioDelay(deltaMs: Long) {
+        audioDelayMs = (audioDelayMs + deltaMs).coerceIn(-3000, 3000)
+        player?.setAudioDelay(audioDelayMs * 1000)
+        repo.saveConfig(repo.config.value.copy(audioDelayMs = audioDelayMs))
+        lastInteraction = System.currentTimeMillis()
+    }
+
+    private fun switchChannel(delta: Int) {
+        if (items.size < 2) return
+        val next = (index + delta + items.size) % items.size
+        toast = items[next].title
+        startItem(next, 0)
     }
 
     private fun showControls() {
@@ -291,6 +340,22 @@ class PlayerActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-10_000); return true }
                 KeyEvent.KEYCODE_MENU -> { showControls(); menu = if (menu == null) "subs" else null; return true }
             }
+            if (menu == "sync") {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { changeAudioDelay(-50); return true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { changeAudioDelay(50); return true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { menu = null; return true }
+                }
+            }
+            if (live && !controlsVisible && menu == null) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { switchChannel(-1); return true }
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(1); return true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { switchChannel(-1); return true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { switchChannel(1); return true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showControls(); return true }
+                }
+            }
             if (!controlsVisible && menu == null) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-10_000); return true }
@@ -317,54 +382,118 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(toast) {
-            if (toast != null) { delay(3500); toast = null }
+            if (toast != null) { delay(3000); toast = null }
         }
 
         Box(Modifier.fillMaxSize()) {
             if (buffering && error == null) {
-                Text("Cargando…", color = Color.White, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(16.dp))
+                Text("Cargando…", color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(14.dp))
             }
             toast?.let {
-                Text(it, color = Color.White, fontSize = 15.sp, modifier = Modifier.align(Alignment.TopEnd).padding(24.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xCC000000)).padding(12.dp))
+                Text(it, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.TopStart).padding(28.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xCC000000)).padding(horizontal = 14.dp, vertical = 10.dp))
             }
             if (!controlsVisible && menu == null) {
-                // Invisible focus target so the activity still receives keys.
                 Box(Modifier.focusable())
             }
-            if (controlsVisible || error != null) {
+            if (live && error != null && !controlsVisible) {
+                Text(error!!, color = Color(0xFFFF8A80), fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0xCC000000)).padding(16.dp))
+            }
+            if (controlsVisible || (!live && error != null)) {
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE000000))))
-                        .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 32.dp),
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+                        .padding(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(item.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    if (item.subtitle.isNotBlank()) Text(item.subtitle, color = TextDim, fontSize = 15.sp)
-                    error?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp)) }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(formatTime(timeMs), color = Color.White, fontSize = 14.sp)
-                        Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            ProgressLine(if (lengthMs > 0) timeMs.toFloat() / lengthMs else 0f)
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(item.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        if (item.subtitle.isNotBlank()) Text(item.subtitle, color = TextDim, fontSize = 14.sp)
+                        if (live) Text("EN DIRECTO", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Accent).padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    error?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp) }
+                    if (!live) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(formatTime(timeMs), color = Color.White, fontSize = 13.sp)
+                            Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                ProgressLine(if (lengthMs > 0) timeMs.toFloat() / lengthMs else 0f)
+                            }
+                            Text(if (lengthMs > 0) "-" + formatTime(lengthMs - timeMs) else "--:--", color = Color.White, fontSize = 13.sp)
                         }
-                        Text(if (lengthMs > 0) "-" + formatTime(lengthMs - timeMs) else "--:--", color = Color.White, fontSize = 14.sp)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvButton("« 10 s", { seekBy(-10_000) })
-                        TvButton(if (playing) "Pausa" else "Reproducir", { togglePause() }, Modifier.focusRequester(playFocus), primary = true)
-                        TvButton("30 s »", { seekBy(30_000) })
-                        TvButton("Audio", { showControls(); menu = "audio" })
-                        TvButton("Subtítulos", { showControls(); menu = "subs" })
-                        TvButton("Tamaño subtítulos", { showControls(); menu = "size" })
-                        if (index + 1 < items.size) TvButton("Siguiente episodio", {
-                            saveProgress(force = true)
-                            startItem(index + 1, 0)
-                        })
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (live) {
+                                IconCircle(PlayerIcon.Previous, "Canal anterior", { switchChannel(-1) })
+                                IconCircle(if (playing) PlayerIcon.Pause else PlayerIcon.Play, "Pausa", { togglePause() }, Modifier.focusRequester(playFocus), big = true)
+                                IconCircle(PlayerIcon.Next, "Canal siguiente", { switchChannel(1) })
+                            } else {
+                                IconCircle(PlayerIcon.Rewind, "Retroceder 10 segundos", { seekBy(-10_000) })
+                                IconCircle(if (playing) PlayerIcon.Pause else PlayerIcon.Play, "Pausa", { togglePause() }, Modifier.focusRequester(playFocus), big = true)
+                                IconCircle(PlayerIcon.Forward, "Avanzar 30 segundos", { seekBy(30_000) })
+                                if (index + 1 < items.size) IconCircle(PlayerIcon.Next, "Siguiente episodio", {
+                                    saveProgress(force = true)
+                                    startItem(index + 1, 0)
+                                })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallPill("Audio") { showControls(); menu = "audio" }
+                            SmallPill("Subtítulos") { showControls(); menu = "subs" }
+                            SmallPill("Sincronizar") { showControls(); menu = "sync" }
+                        }
                     }
-                    Text("En reproducción: ◀ retrocede 10 s, ▶ avanza 30 s, OK pausa. Botón ☰: subtítulos.", color = Color(0xFF8A8A94), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 }
                 LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
             }
-            menu?.let { TrackMenu(it) }
+            when (val m = menu) {
+                null -> {}
+                "sync" -> SyncPanel()
+                else -> TrackMenu(m)
+            }
         }
+    }
+
+    @Composable
+    private fun SmallPill(text: String, onClick: () -> Unit) {
+        FocusBox(onClick = onClick, shape = RoundedCornerShape(50), focusedScale = 1.06f) { f ->
+            Text(
+                text, color = if (f) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                modifier = Modifier.background(if (f) Color.White else Color(0x29FFFFFF)).padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+
+    @Composable
+    private fun SyncPanel() {
+        val focus = remember { FocusRequester() }
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(24.dp).width(320.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color(0xF0141418)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Sincronizar audio", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                FocusBox(onClick = { menu = null }, focusedScale = 1f, modifier = Modifier.fillMaxWidth().focusRequester(focus)) { _ ->
+                    Row(
+                        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("◀", color = Color.Black, fontSize = 16.sp)
+                        Text(
+                            when {
+                                audioDelayMs == 0L -> "Sin ajuste"
+                                audioDelayMs > 0 -> "Audio +$audioDelayMs ms"
+                                else -> "Audio $audioDelayMs ms"
+                            },
+                            color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                        Text("▶", color = Color.Black, fontSize = 16.sp)
+                    }
+                }
+                Text("◀ adelanta el sonido, ▶ lo retrasa (de 50 en 50 ms). Se guarda para todos los vídeos. OK para cerrar.", color = TextDim, fontSize = 12.sp)
+            }
+        }
+        LaunchedEffect(Unit) { delay(50); runCatching { focus.requestFocus() } }
     }
 
     @Composable
@@ -373,31 +502,28 @@ class PlayerActivity : ComponentActivity() {
         val options: List<Pair<String, () -> Unit>> = when (kind) {
             "audio" -> (p?.audioTracks ?: emptyArray()).filter { it.id >= 0 }.map { t ->
                 (t.name + if (t.id == p?.audioTrack) "  ✓" else "") to { p?.audioTrack = t.id; menu = null }
-            }
-            "subs" -> (p?.spuTracks ?: emptyArray()).map { t ->
+            }.ifEmpty { listOf<Pair<String, () -> Unit>>("Una sola pista de audio" to { menu = null }) }
+            else -> (p?.spuTracks ?: emptyArray()).map { t ->
                 val name = if (t.id < 0) "Sin subtítulos" else t.name
                 (name + if (t.id == p?.spuTrack) "  ✓" else "") to { p?.spuTrack = t.id; menu = null }
-            }.ifEmpty { listOf<Pair<String, () -> Unit>>("Este vídeo no tiene subtítulos" to { menu = null }) }
-            else -> SUB_SIZES.map { (label, size) ->
-                (label + if (prefs.getInt("subSize", 16) == size) "  ✓" else "") to { menu = null; restartWithNewSubSize(size) }
-            }
+            }.ifEmpty { listOf<Pair<String, () -> Unit>>("Este vídeo no tiene subtítulos" to { menu = null }) } +
+                SUB_SIZES.map { (label, size) ->
+                    ("Tamaño: $label" + if (prefs.getInt("subSize", 16) == size) "  ✓" else "") to { menu = null; restartWithNewSubSize(size) }
+                }
         }
         val first = remember(kind) { FocusRequester() }
         Box(Modifier.fillMaxSize().background(Color(0x88000000))) {
             Column(
-                Modifier.align(Alignment.CenterEnd).width(420.dp).padding(24.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color(0xF01C1C22)).padding(16.dp),
+                Modifier.align(Alignment.CenterEnd).width(380.dp).padding(24.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color(0xF0141418)).padding(14.dp),
             ) {
-                Text(
-                    when (kind) { "audio" -> "Audio"; "subs" -> "Subtítulos"; else -> "Tamaño de subtítulos" },
-                    color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp),
-                )
+                Text(if (kind == "audio") "Audio" else "Subtítulos", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(4.dp)) {
                     itemsIndexed(options) { i, (label, action) ->
                         FocusBox(onClick = action, focusedScale = 1.03f, modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier)) { f ->
                             Text(
-                                label, color = if (f) Color.Black else Color.White, fontSize = 16.sp,
-                                modifier = Modifier.fillMaxWidth().background(if (f) Color.White else Color(0x22FFFFFF)).padding(12.dp),
+                                label, color = if (f) Color.Black else Color.White, fontSize = 15.sp,
+                                modifier = Modifier.fillMaxWidth().background(if (f) Color.White else Color(0x22FFFFFF)).padding(10.dp),
                             )
                         }
                     }
@@ -405,5 +531,40 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(kind) { delay(50); runCatching { first.requestFocus() } }
+    }
+}
+
+enum class PlayerIcon { Rewind, Forward, Play, Pause, Next, Previous }
+
+/** Botón redondo pequeño con un icono dibujado (sin imágenes). */
+@Composable
+fun IconCircle(icon: PlayerIcon, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, big: Boolean = false) {
+    val size = if (big) 50.dp else 42.dp
+    FocusBox(onClick = onClick, shape = CircleShape, focusedScale = 1.1f, modifier = modifier.size(size).semantics { contentDescription = label }) { f ->
+        val fg = if (f || big) Color.Black else Color.White
+        Box(Modifier.fillMaxSize().background(if (f || big) Color.White else Color(0x29FFFFFF)), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(if (big) 20.dp else 18.dp)) {
+                val w = this.size.width
+                val h = this.size.height
+                fun tri(x0: Float, x1: Float, pointRight: Boolean) {
+                    val path = Path().apply {
+                        if (pointRight) { moveTo(x0, 0f); lineTo(x1, h / 2); lineTo(x0, h) } else { moveTo(x1, 0f); lineTo(x0, h / 2); lineTo(x1, h) }
+                        close()
+                    }
+                    drawPath(path, fg)
+                }
+                when (icon) {
+                    PlayerIcon.Play -> tri(w * 0.15f, w * 0.95f, true)
+                    PlayerIcon.Pause -> {
+                        drawRect(fg, Offset(w * 0.15f, 0f), Size(w * 0.25f, h))
+                        drawRect(fg, Offset(w * 0.6f, 0f), Size(w * 0.25f, h))
+                    }
+                    PlayerIcon.Rewind -> { tri(0f, w * 0.5f, false); tri(w * 0.5f, w, false) }
+                    PlayerIcon.Forward -> { tri(0f, w * 0.5f, true); tri(w * 0.5f, w, true) }
+                    PlayerIcon.Next -> { tri(0f, w * 0.75f, true); drawRect(fg, Offset(w * 0.78f, 0f), Size(w * 0.18f, h)) }
+                    PlayerIcon.Previous -> { drawRect(fg, Offset(w * 0.04f, 0f), Size(w * 0.18f, h)); tri(w * 0.25f, w, false) }
+                }
+            }
+        }
     }
 }

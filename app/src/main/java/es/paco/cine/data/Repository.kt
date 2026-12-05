@@ -99,7 +99,10 @@ class Repository private constructor(private val context: Context) {
     data class Discovery(val host: String, val shares: List<String>)
 
     /** Devices in the local network with the SMB port (445) open, e.g. a network disk. */
-    private suspend fun smbHostsInSubnet(): List<String> = coroutineScope {
+    suspend fun smbHostsInSubnet(): List<String> = hostsWithPort(445)
+
+    /** Devices in the local network with a TCP port open (445 = discos, 554 = cámaras). */
+    suspend fun hostsWithPort(port: Int): List<String> = coroutineScope {
         val local = runCatching {
             val cm = context.getSystemService(ConnectivityManager::class.java)
             cm.getLinkProperties(cm.activeNetwork)?.linkAddresses
@@ -111,7 +114,7 @@ class Repository private constructor(private val context: Context) {
                 val ip = "$prefix.$i"
                 if (ip == local) return@async null
                 runCatching {
-                    Socket().use { it.connect(InetSocketAddress(ip, 445), 400) }
+                    Socket().use { it.connect(InetSocketAddress(ip, port), 400) }
                     ip
                 }.getOrNull()
             }

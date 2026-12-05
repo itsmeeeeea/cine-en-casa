@@ -23,7 +23,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,7 +149,22 @@ fun SettingsScreen(vm: AppViewModel) {
     var user by remember { mutableStateOf(cfg.user) }
     var pass by remember { mutableStateOf(cfg.password) }
     var key by remember { mutableStateOf(cfg.tmdbKey) }
+    var city by remember { mutableStateOf(cfg.city) }
+    var ical by remember { mutableStateOf(cfg.icalUrl) }
+    var camUser by remember { mutableStateOf(cfg.camUser) }
+    var camPass by remember { mutableStateOf(cfg.camPass) }
+    var cams by remember { mutableStateOf(cfg.cameras.joinToString(", ")) }
     val first = remember { FocusRequester() }
+    val phoneUrl = remember { vm.phoneServer.address() }
+    DisposableEffect(Unit) {
+        vm.phoneServer.start()
+        onDispose { vm.phoneServer.stop() }
+    }
+    // Si se guarda desde el móvil, refrescar los campos.
+    LaunchedEffect(cfg) {
+        city = cfg.city; ical = cfg.icalUrl; camUser = cfg.camUser; camPass = cfg.camPass
+        cams = cfg.cameras.joinToString(", "); user = cfg.user; pass = cfg.password; key = cfg.tmdbKey
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().background(Color.Black),
@@ -155,6 +172,16 @@ fun SettingsScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Text("Ajustes", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+        item {
+            Column(Modifier.clip(RoundedCornerShape(10.dp)).background(Surface1).padding(14.dp)) {
+                Text("Configurar desde el móvil", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (phoneUrl != null) "Con el móvil en la misma wifi, abre en el navegador:  $phoneUrl  (mientras esta pantalla esté abierta)"
+                    else "Conecta el Fire Stick a la wifi para poder configurarlo desde el móvil.",
+                    color = TextDim, fontSize = 14.sp,
+                )
+            }
+        }
         item {
             Text(
                 "Disco: " + if (cfg.host.isBlank()) "no encontrado" else "smb://${cfg.host}  ·  carpetas: ${cfg.shares.joinToString(", ").ifBlank { "ninguna" }}",
@@ -187,9 +214,21 @@ fun SettingsScreen(vm: AppViewModel) {
                 key, { key = it.trim() }, Modifier.width(520.dp),
             )
         }
+        item { Text("Ubicación, calendario y cámaras:", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
+        item { TvTextField("Ciudad (vacío = automática)", city, { city = it }, Modifier.width(520.dp)) }
+        item { TvTextField("Enlace privado del calendario (iCal)", ical, { ical = it.trim() }, Modifier.width(520.dp)) }
+        item { TvTextField("Cámaras Tapo: usuario (Cuenta de la cámara)", camUser, { camUser = it }, Modifier.width(520.dp)) }
+        item { TvTextField("Cámaras Tapo: contraseña", camPass, { camPass = it }, Modifier.width(520.dp), password = true) }
+        item { TvTextField("IP de las cámaras, separadas por comas", cams, { cams = it }, Modifier.width(520.dp)) }
         item {
             TvButton("Guardar y actualizar", {
-                vm.saveSettings(cfg.copy(host = host.trim(), shares = if (host.trim() == cfg.host) cfg.shares else emptyList(), user = user.trim(), password = pass, tmdbKey = key), true)
+                val c0 = vm.config.value
+                vm.saveConfig(c0.copy(
+                    icalUrl = ical, camUser = camUser.trim(), camPass = camPass,
+                    cameras = cams.split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                ))
+                if (city.trim() != c0.city) vm.setCity(city.trim()) else vm.refreshExtras()
+                vm.saveSettings(vm.config.value.copy(host = host.trim(), shares = if (host.trim() == cfg.host) cfg.shares else emptyList(), user = user.trim(), password = pass, tmdbKey = key), true)
                 vm.back()
             })
         }

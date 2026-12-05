@@ -63,6 +63,8 @@ class MainActivity : ComponentActivity() {
                         is Screen.MovieDetail -> MovieDetailScreen(vm, s.path)
                         is Screen.ShowDetail -> ShowDetailScreen(vm, s.key)
                         Screen.Search -> SearchScreen(vm)
+                        Screen.Live -> es.paco.cine.ui.LiveScreen(vm)
+                        Screen.Cameras -> es.paco.cine.ui.CamerasScreen(vm)
                         Screen.Settings -> SettingsScreen(vm)
                         is Screen.FixMatch -> FixMatchScreen(vm, s.isShow, s.id, s.query)
                     }

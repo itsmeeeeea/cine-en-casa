@@ -18,12 +18,21 @@ import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     data object Home : Screen
+    data object Live : Screen
+    data object Cameras : Screen
     data class MovieDetail(val path: String) : Screen
     data class ShowDetail(val key: String) : Screen
     data object Search : Screen
     data object Settings : Screen
     data class FixMatch(val isShow: Boolean, val id: String, val query: String) : Screen
 }
+
+data class Extras(
+    val place: String = "",
+    val weather: es.paco.cine.data.Weather? = null,
+    val warnings: List<es.paco.cine.data.Warning> = emptyList(),
+    val events: List<es.paco.cine.data.CalEvent> = emptyList(),
+)
 
 /** An entry in "Seguir viendo". */
 data class ContinueItem(val movie: Movie?, val show: Show?, val episode: Episode?, val progress: Progress?)
@@ -46,7 +55,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
 
+    private val _extras = MutableStateFlow(Extras())
+    val extras = _extras.asStateFlow()
+
+    private val _channels = MutableStateFlow<List<es.paco.cine.data.Channel>>(emptyList())
+    val channels = _channels.asStateFlow()
+    private val _channelsLoading = MutableStateFlow(false)
+    val channelsLoading = _channelsLoading.asStateFlow()
+
+    private val _foundCameras = MutableStateFlow<List<String>>(emptyList())
+    val foundCameras = _foundCameras.asStateFlow()
+
     init {
+        viewModelScope.launch {
+            while (true) {
+                refreshExtras()
+                kotlinx.coroutines.delay(15 * 60_000L)
+            }
+        }
         val c = config.value
         if (c.availableShares.isEmpty() && c.shares.isNotEmpty()) {
             val only = es.paco.cine.data.defaultShares(c.shares)
@@ -122,6 +148,86 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 rescan()
             }.onFailure { e -> _status.value = "No puedo entrar en ${c.host}: ${e.message}" }
         }
+    }
+
+    /** Hora, tiempo, avisos y calendario de la esquina de la pantalla principal. */
+    fun refreshExtras() {
+        viewModelScope.launch(Dispatchers.IO) {
+            var c = config.value
+            if (c.lat == null || c.lon == null) {
+                val p = runCatching { es.paco.cine.data.LocationService.byIp() }.getOrNull()
+                if (p != null) {
+                    c = config.value.copy(city = p.city, lat = p.lat, lon = p.lon, regionCode = p.regionCode)
+                    repo.saveConfig(c)
+                }
+            }
+            val weather = if (c.lat != null && c.lon != null) runCatching { es.paco.cine.data.WeatherService.get(c.lat!!, c.lon!!) }.getOrNull() else null
+            val warnings = runCatching { es.paco.cine.data.WarningService.get(c.regionCode) }.getOrDefault(emptyList())
+            val events = if (c.icalUrl.isNotBlank()) runCatching { es.paco.cine.data.CalendarService.upcoming(c.icalUrl) }.getOrDefault(emptyList()) else emptyList()
+            _extras.value = Extras(c.city, weather, warnings, events)
+        }
+    }
+
+    /** Cambia la ciudad a mano (Ajustes). */
+    fun setCity(city: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (city.isBlank()) {
+                repo.saveConfig(config.value.copy(city = "", lat = null, lon = null, regionCode = ""))
+            } else {
+                val p = runCatching { es.paco.cine.data.LocationService.byName(city) }.getOrNull()
+                if (p == null) { _status.value = "No encuentro la ciudad \"$city\""; return@launch }
+                repo.saveConfig(config.value.copy(city = p.city, lat = p.lat, lon = p.lon, regionCode = p.regionCode))
+            }
+            _channels.value = emptyList()
+            refreshExtras()
+        }
+    }
+
+    fun loadChannels() {
+        if (_channels.value.isNotEmpty() || _channelsLoading.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _channelsLoading.value = true
+            _channels.value = runCatching { es.paco.cine.data.ChannelService.get(config.value.regionCode) }.getOrDefault(emptyList())
+            _channelsLoading.value = false
+        }
+    }
+
+    fun findCameras() {
+        viewModelScope.launch {
+            _status.value = "Buscando cámaras en la red…"
+            val found = repo.hostsWithPort(554)
+            _foundCameras.value = found
+            if (found.isNotEmpty()) {
+                val c = config.value
+                repo.saveConfig(c.copy(cameras = (c.cameras + found).distinct()))
+            }
+            _status.value = if (found.isEmpty()) "No he encontrado cámaras. Escribe su IP en Ajustes." else "Cámaras encontradas: ${found.joinToString(", ")}"
+        }
+    }
+
+    fun saveConfig(c: es.paco.cine.data.ServerConfig) = repo.saveConfig(c)
+
+    /** Página web para escribir los ajustes desde el móvil. */
+    val phoneServer = es.paco.cine.data.PhoneConfigServer({ config.value }) { form ->
+        val old = config.value
+        val c = old.copy(
+            icalUrl = form["ical"]?.trim() ?: old.icalUrl,
+            camUser = form["camUser"]?.trim() ?: old.camUser,
+            camPass = form["camPass"]?.takeIf { it.isNotEmpty() } ?: old.camPass,
+            cameras = form["cameras"]?.split(',', ' ', ';')?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct() ?: old.cameras,
+            user = form["user"]?.trim() ?: old.user,
+            password = form["password"]?.takeIf { it.isNotEmpty() } ?: old.password,
+            tmdbKey = form["tmdb"]?.trim() ?: old.tmdbKey,
+        )
+        repo.saveConfig(c)
+        val city = form["city"]?.trim()
+        if (city != null && city != old.city) setCity(city) else refreshExtras()
+        _status.value = "Ajustes guardados desde el móvil"
+    }
+
+    override fun onCleared() {
+        phoneServer.stop()
+        super.onCleared()
     }
 
     fun toggleShare(share: String) {
