@@ -60,7 +60,7 @@ import es.paco.cine.data.SmbImage
 import es.paco.cine.player.PlayerActivity
 
 @Composable
-private fun ChannelGrid(channels: List<Channel>, onPlay: (Int) -> Unit) {
+private fun ChannelGrid(channels: List<Channel>, favs: List<String> = emptyList(), onToggleFav: ((String) -> Unit)? = null, onPlay: (Int) -> Unit) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(170.dp),
         contentPadding = PaddingValues(start = 64.dp, end = 64.dp, top = 12.dp, bottom = 48.dp),
@@ -68,11 +68,21 @@ private fun ChannelGrid(channels: List<Channel>, onPlay: (Int) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         itemsIndexed(channels, key = { _, c -> c.name + c.url }) { i, c ->
-            FocusBox(onClick = { onPlay(i) }, modifier = Modifier.height(96.dp), focusedScale = 1.05f) {
+            FocusBox(
+                onClick = { onPlay(i) }, focusedScale = 1.05f,
+                modifier = Modifier.height(96.dp).onPreviewKeyEvent { e ->
+                    // Botón ☰ del mando: marcar o quitar favorito.
+                    if (onToggleFav != null && e.key == Key.Menu) {
+                        if (e.type == KeyEventType.KeyUp) onToggleFav(c.name)
+                        true
+                    } else false
+                },
+            ) {
                 Box(Modifier.fillMaxSize().background(Surface1), contentAlignment = Alignment.Center) {
                     if (c.logo != null) {
                         AsyncImage(c.logo, c.name, contentScale = ContentScale.Fit, modifier = Modifier.width(100.dp).height(46.dp).padding(bottom = 16.dp))
                     }
+                    if (c.name in favs) Text("★", color = Color(0xFFFFC94D), fontSize = 16.sp, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
                     Text(
                         c.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -99,14 +109,19 @@ fun LiveContent(vm: AppViewModel) {
     val ctx = LocalContext.current
     val channels by vm.channels.collectAsState()
     val loading by vm.channelsLoading.collectAsState()
+    val cfg by vm.config.collectAsState()
+    val favs = cfg.favChannels
     var country by rememberSaveable { mutableStateOf("Todos") }
     var group by rememberSaveable { mutableStateOf("Todas") }
     LaunchedEffect(Unit) { vm.loadChannels() }
 
     val countries = remember(channels) { listOf("Todos") + channels.map { it.country }.filter { it.isNotBlank() }.distinct() }
-    val groups = remember(channels, country) { listOf("Todas") + channels.filter { country == "Todos" || it.country == country }.map { it.group }.distinct() }
-    val shown = remember(channels, country, group) {
-        channels.filter { (country == "Todos" || it.country == country) && (group == "Todas" || it.group == group) }
+    val groups = remember(channels, country, favs.isEmpty()) { listOf("Todas") + (if (favs.isNotEmpty()) listOf("★ Favoritos") else emptyList()) + channels.filter { country == "Todos" || it.country == country }.map { it.group }.distinct() }
+    val shown = remember(channels, country, group, favs) {
+        channels.filter {
+            (country == "Todos" || it.country == country) &&
+                (group == "Todas" || it.group == group || (group == "★ Favoritos" && it.name in favs))
+        }.let { list -> if (group == "Todas") list.sortedBy { if (it.name in favs) 0 else 1 } else list }
     }
     Column(Modifier.fillMaxSize()) {
         if (countries.size > 2) FilterRow("País", countries, country) { country = it; group = "Todas" }
@@ -115,7 +130,8 @@ fun LiveContent(vm: AppViewModel) {
             loading && channels.isEmpty() -> Text("Cargando canales…", color = TextDim, modifier = Modifier.padding(start = 64.dp, top = 20.dp))
             channels.isEmpty() -> Text("No se ha podido cargar la lista de canales. Comprueba la conexión a internet.", color = TextDim, modifier = Modifier.padding(start = 64.dp, top = 20.dp))
         }
-        ChannelGrid(shown) { i ->
+        Text("Pulsa ☰ en el mando sobre un canal para marcarlo como favorito.", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(start = 64.dp, top = 8.dp))
+        ChannelGrid(shown, favs, { vm.toggleFavorite(it) }) { i ->
             val playlist = shown.map { Playable("tv:" + it.name, it.name, it.group, emptyList(), url = it.url, referer = it.referer) }
             PlayerActivity.startLive(ctx, playlist, i)
         }

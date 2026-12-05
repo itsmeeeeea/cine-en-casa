@@ -222,6 +222,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun toggleFavorite(name: String) {
+        val c = config.value
+        repo.saveConfig(c.copy(favChannels = if (name in c.favChannels) c.favChannels - name else c.favChannels + name))
+    }
+
     fun removeCamera(ip: String) {
         val c = config.value
         repo.saveConfig(c.copy(cameras = c.cameras - ip))

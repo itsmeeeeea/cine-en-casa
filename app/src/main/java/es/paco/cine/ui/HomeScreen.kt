@@ -123,7 +123,7 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
 @Composable
 fun SubTabs(vm: AppViewModel) {
     val sub by vm.subTab.collectAsState()
-    Row(Modifier.padding(start = 64.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+    Row(Modifier.padding(start = 64.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(26.dp), verticalAlignment = Alignment.Top) {
         listOf(AppViewModel.SubTab.Inicio to "Inicio", AppViewModel.SubTab.Series to "Series", AppViewModel.SubTab.Peliculas to "Películas", AppViewModel.SubTab.Album to "Álbum").forEach { (t, label) ->
             FocusBox(onClick = { vm.subTab.value = t }, shape = RoundedCornerShape(4.dp), focusedScale = 1.05f) { f ->
                 Column(Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
@@ -131,6 +131,9 @@ fun SubTabs(vm: AppViewModel) {
                     Box(Modifier.padding(top = 4.dp).width(if (sub == t) 40.dp else 0.dp).height(2.dp).background(Celeste))
                 }
             }
+        }
+        FocusBox(onClick = { vm.navigate(Screen.Search) }, shape = RoundedCornerShape(4.dp), focusedScale = 1.05f) { f ->
+            Text("Buscar", color = if (f) Color.White else TextDim, fontSize = 17.sp, modifier = Modifier.padding(2.dp))
         }
     }
 }

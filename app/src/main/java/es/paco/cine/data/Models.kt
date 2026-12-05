@@ -98,6 +98,7 @@ data class ServerConfig(
     val camPass: String = "",
     val cameras: List<String> = emptyList(),
     val audioDelayMs: Long = 0,
+    val favChannels: List<String> = emptyList(),
 )
 
 /** Something that can be played: a movie or an episode. */

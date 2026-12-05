@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -121,6 +122,7 @@ class PlayerActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         repo = Repository.get(this)
         audioDelayMs = repo.config.value.audioDelayMs
+        favs = repo.config.value.favChannels
         items = Json.decodeFromString(intent.getStringExtra(EXTRA_ITEMS) ?: "[]")
         pendingSeek = intent.getLongExtra(EXTRA_START, 0)
         if (items.isEmpty()) { finish(); return }
@@ -297,6 +299,16 @@ class PlayerActivity : ComponentActivity() {
         lastInteraction = System.currentTimeMillis()
     }
 
+    private var favs by mutableStateOf(emptyList<String>())
+
+    private fun toggleFavorite(name: String) {
+        val c = repo.config.value
+        val list = if (name in c.favChannels) c.favChannels - name else c.favChannels + name
+        repo.saveConfig(c.copy(favChannels = list))
+        favs = list
+        toast = if (name in list) "$name añadido a favoritos" else "$name quitado de favoritos"
+    }
+
     private fun switchChannel(delta: Int) {
         if (items.size < 2) return
         val next = (index + delta + items.size) % items.size
@@ -349,11 +361,12 @@ class PlayerActivity : ComponentActivity() {
             }
             if (live && !controlsVisible && menu == null) {
                 when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { switchChannel(-1); return true }
-                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(1); return true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { switchChannel(-1); return true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { switchChannel(1); return true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showControls(); return true }
+                    // Botones de canal del mando: cambian directamente.
+                    KeyEvent.KEYCODE_CHANNEL_UP -> { switchChannel(-1); return true }
+                    KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(1); return true }
+                    // Flechas: abren la lista de canales; se cambia al pulsar OK sobre uno.
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { menu = "channels"; return true }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showControls(); return true }
                 }
             }
             if (!controlsVisible && menu == null) {
@@ -437,6 +450,11 @@ class PlayerActivity : ComponentActivity() {
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (live && items[index].path.startsWith("tv:")) {
+                                val fav = items[index].title in favs
+                                SmallPill(if (fav) "★ Favorito" else "☆ Favorito") { showControls(); toggleFavorite(items[index].title) }
+                                SmallPill("Canales") { showControls(); menu = "channels" }
+                            }
                             SmallPill("Audio") { showControls(); menu = "audio" }
                             SmallPill("Subtítulos") { showControls(); menu = "subs" }
                             SmallPill("Sincronizar") { showControls(); menu = "sync" }
@@ -448,6 +466,7 @@ class PlayerActivity : ComponentActivity() {
             when (val m = menu) {
                 null -> {}
                 "sync" -> SyncPanel()
+                "channels" -> ChannelMenu()
                 else -> TrackMenu(m)
             }
         }
@@ -461,6 +480,39 @@ class PlayerActivity : ComponentActivity() {
                 modifier = Modifier.background(if (f) Color.White else Color(0x29FFFFFF)).padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
+    }
+
+    /** Lista de canales: se recorre con ▲ ▼ y se cambia con OK. */
+    @Composable
+    private fun ChannelMenu() {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (index - 3).coerceAtLeast(0))
+        val current = remember { FocusRequester() }
+        Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
+            Column(
+                Modifier.align(Alignment.CenterStart).width(340.dp).fillMaxHeight().background(Color(0xF0141418)).padding(14.dp),
+            ) {
+                Text("Canales", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
+                Text("▲ ▼ para moverte, OK para cambiar", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(4.dp)) {
+                    itemsIndexed(items) { i, it ->
+                        FocusBox(
+                            onClick = { menu = null; if (i != index) { toast = it.title; startItem(i, 0) } },
+                            focusedScale = 1.02f,
+                            modifier = Modifier.fillMaxWidth().then(if (i == index) Modifier.focusRequester(current) else Modifier),
+                        ) { f ->
+                            Row(
+                                Modifier.fillMaxWidth().background(if (f) Color.White else if (i == index) Color(0x334FC3F7) else Color(0x14FFFFFF)).padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("${i + 1}", color = if (f) Color.Black else TextDim, fontSize = 13.sp, modifier = Modifier.width(28.dp))
+                                Text((if (it.title in favs) "★ " else "") + it.title, color = if (f) Color.Black else Color.White, fontSize = 15.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        LaunchedEffect(Unit) { delay(80); runCatching { current.requestFocus() } }
     }
 
     @Composable
