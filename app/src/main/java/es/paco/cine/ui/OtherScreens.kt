@@ -269,7 +269,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
-        item { Pill("Buscar el disco otra vez", onClick = { vm.saveSettings(cfg.copy(host = "", shares = emptyList()), true) }) }
+        item { Pill("Buscar el disco otra vez", onClick = { vm.autoSetup() }) }
         item { Text("Versión ${BuildConfig.VERSION_NAME}  ·  Datos de películas: TMDB  ·  Subtítulos: OpenSubtitles  ·  Tiempo: Open-Meteo  ·  Avisos: AEMET", color = Color(0xFF8A8A92), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }

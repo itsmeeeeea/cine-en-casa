@@ -101,14 +101,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showStatus(msg: String) { _status.value = msg }
 
     /** Finds the router's disk on its own and scans it. */
+    private var discovering = false
+
     fun autoSetup(user: String = config.value.user, password: String = config.value.password) {
-        if (_busy.value) return
+        if (discovering) return
+        discovering = true
         viewModelScope.launch {
+            // Si hay otra tarea en marcha (escaneo, etc.), esperar a que acabe en vez de no hacer nada.
+            while (_busy.value) kotlinx.coroutines.delay(500)
             _busy.value = true
             _status.value = "Buscando el disco del router…"
-            val r = repo.discover(user, password)
+            var r = repo.discover(user, password)
+            // Si con usuario falla, probar como invitado (la carpeta Family no pide contraseña).
+            if (r.isFailure && user.isNotBlank()) r = repo.discover("", "")
+            discovering = false
             r.onSuccess { d ->
-                repo.saveConfig(config.value.copy(host = d.host, shares = es.paco.cine.data.defaultShares(d.shares), availableShares = d.shares, user = user, password = password))
+                // Conservar las carpetas que Paco ya había marcado (si siguen existiendo).
+                val keep = config.value.shares.filter { it in d.shares }
+                repo.saveConfig(config.value.copy(host = d.host, shares = keep.ifEmpty { es.paco.cine.data.defaultShares(d.shares) }, availableShares = d.shares, user = user, password = password))
                 _busy.value = false
                 rescan()
             }.onFailure { e ->
@@ -120,6 +130,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rescan() {
         if (_busy.value) return
+        if (config.value.host.isBlank()) { autoSetup(); return }
         viewModelScope.launch {
             _busy.value = true
             val r = repo.scan { msg -> _status.value = msg }
@@ -216,6 +227,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val found = es.paco.cine.data.CameraDiscovery.find(getApplication(), repo)
             _foundCameras.value = found
             if (found.isNotEmpty()) {
+                // Leer la configuración al guardar (no al empezar): la búsqueda tarda y mientras
+                // tanto pueden haberse guardado otras cosas, como el disco.
                 val c = config.value
                 repo.saveConfig(c.copy(cameras = (c.cameras + found).distinct()))
             }
