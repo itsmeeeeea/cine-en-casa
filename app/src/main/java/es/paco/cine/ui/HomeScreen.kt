@@ -71,7 +71,7 @@ fun Pill(
                 .height(38.dp)
                 .background(if (focused) Color(0x59FFFFFF) else ChipBg, RoundedCornerShape(50))
                 .border(
-                    if (focused) 2.dp else 1.5.dp,
+                    1.dp,
                     when { focused -> Celeste; selected -> Color.White; else -> Color.Transparent },
                     RoundedCornerShape(50),
                 )
@@ -101,7 +101,6 @@ fun PillGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
         modifier
             .clip(RoundedCornerShape(50))
             .background(PillBg)
-            .border(1.dp, PillBorder, RoundedCornerShape(50))
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -124,7 +123,7 @@ fun GroupTab(
                 .height(if (small) 34.dp else 38.dp)
                 .background(if (f) Color(0x26FFFFFF) else Color.Transparent, RoundedCornerShape(50))
                 .border(
-                    if (f) 2.dp else 1.5.dp,
+                    1.dp,
                     when { f -> Celeste; selected -> Color.White; else -> Color.Transparent },
                     RoundedCornerShape(50),
                 )
