@@ -182,7 +182,7 @@ fun SettingsScreen(vm: AppViewModel) {
         item {
             SettingRow("Biblioteca") {
                 Pill(if (busy) "Actualizando…" else "Actualizar biblioteca", onClick = { vm.rescan() }, focusRequester = first)
-                Text("${lib.movies.size} películas · ${lib.shows.size} series · ${lib.photos.size} en el Álbum", color = TextDim, fontSize = 14.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                Text("${lib.movies.size} películas · ${lib.shows.size} series · ${lib.photos.size} en el Álbum", color = TextDim, fontSize = 14.sp)
             }
         }
         item { SettingsHeader("Aspecto") }
