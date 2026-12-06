@@ -224,9 +224,14 @@ fun LiveContent(vm: AppViewModel) {
 
 /** Vídeo pequeño y sin sonido del canal con el foco; arranca tras un momento quieto. */
 @Composable
-private fun LivePreview(ch: Channel) {
+private fun LivePreview(ch: Channel) = LiveVideo(ch.url, ch.referer)
+
+/** Vídeo en directo pequeño y sin sonido (vista previa de canales y cámaras). */
+@Composable
+fun LiveVideo(url: String, referer: String? = null, rtsp: Boolean = false) {
     val ctx = LocalContext.current
     val vlc = remember { org.videolan.libvlc.LibVLC(ctx, arrayListOf("--network-caching=1500", "--no-audio")) }
+    val ch = remember(url, referer) { Channel("", url, null, referer, "") }
     val player = remember { org.videolan.libvlc.MediaPlayer(vlc) }
     var layout by remember { mutableStateOf<org.videolan.libvlc.util.VLCVideoLayout?>(null) }
     androidx.compose.ui.viewinterop.AndroidView(
@@ -244,6 +249,13 @@ private fun LivePreview(ch: Channel) {
         runCatching {
             val media = org.videolan.libvlc.Media(vlc, android.net.Uri.parse(ch.url))
             ch.referer?.let { media.addOption(":http-referrer=$it") }
+            if (rtsp || ch.url.startsWith("rtsp")) {
+                media.addOption(":rtsp-tcp")
+                android.net.Uri.parse(ch.url).encodedUserInfo?.let { info ->
+                    media.addOption(":rtsp-user=" + android.net.Uri.decode(info.substringBefore(':')))
+                    media.addOption(":rtsp-pwd=" + android.net.Uri.decode(info.substringAfter(':', "")))
+                }
+            }
             player.media = media
             media.release()
             player.volume = 0
@@ -340,20 +352,25 @@ fun CamerasContent(vm: AppViewModel) {
     Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (playlist.isNotEmpty()) {
-                SectionTitleNoPad("Tus cámaras")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // Cada cámara con su imagen en directo (calidad baja, sin sonido), una encima de otra.
+                androidx.compose.foundation.lazy.LazyColumn(
+                    Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     items(playlist.size) { i ->
                         val cam = playlist[i]
-                        FocusBox(onClick = { PlayerActivity.startLive(ctx, playlist, i) }, modifier = Modifier.width(240.dp).height(135.dp)) {
-                            Column(Modifier.fillMaxSize().background(Surface1).padding(14.dp), verticalArrangement = Arrangement.Center) {
-                                Text(cam.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                Text(cam.subtitle, color = TextDim, fontSize = 13.sp)
-                                Text("Ver en directo", color = Celeste, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                        val ip = cfg.cameras[i]
+                        FocusBox(onClick = { PlayerActivity.startLive(ctx, playlist, i) }, focusedScale = 1.02f, modifier = Modifier.width(470.dp).height(264.dp)) {
+                            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                                LiveVideo(CameraService.rtspUrl(ip, cfg.camUser, cfg.camPass, hd = false))
+                                Text(
+                                    "${cam.title} · OK para ver en grande", color = Color.White, fontSize = 13.sp,
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(50)).background(PillBg).padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
                             }
                         }
                     }
                 }
-                Text("En el directo, ▲ ▼ pasan de una cámara a otra.", color = TextDim, fontSize = 13.sp)
             } else {
                 SectionTitleNoPad(if (searching) "Buscando cámaras en tu red…" else "No he encontrado cámaras")
                 if (!searching && searchedOnce) {
@@ -371,7 +388,7 @@ fun CamerasContent(vm: AppViewModel) {
         }
         // Pasos para configurarlas desde el móvil
         Column(
-            Modifier.width(400.dp).clip(RoundedCornerShape(12.dp)).background(Surface1).padding(18.dp),
+            Modifier.width(360.dp).clip(RoundedCornerShape(12.dp)).background(PillBg).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Configurar las cámaras", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
