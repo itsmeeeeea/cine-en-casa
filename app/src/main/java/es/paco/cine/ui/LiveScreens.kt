@@ -284,12 +284,23 @@ fun RadioContent(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadRadios() }
     val groups = remember(radios) { listOf("Todas") + radios.map { it.group }.distinct() }
     val shown = remember(radios, group) { radios.filter { group == "Todas" || it.group == group } }
-    Column(Modifier.fillMaxSize()) {
-        FilterRow("Categoría", groups, group) { group = it }
-        if (radios.isEmpty()) Text("Cargando emisoras…", color = TextDim, modifier = Modifier.padding(start = 64.dp, top = 20.dp))
-        ChannelGrid(shown) { i ->
-            val playlist = shown.map { Playable("radio:" + it.name, it.name, "Radio · " + it.group, emptyList(), url = it.url, referer = it.referer) }
-            PlayerActivity.startLive(ctx, playlist, i)
+    // Igual que Directo: categorías a la izquierda, emisoras a la derecha.
+    Row(Modifier.fillMaxSize().padding(start = 56.dp, end = 40.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.width(190.dp).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 40.dp),
+        ) {
+            items(groups, key = { "g:$it" }) { g ->
+                GroupTab(g, selected = g == group, onClick = { group = g }, small = true)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            if (radios.isEmpty()) Text("Cargando emisoras…", color = TextDim, modifier = Modifier.padding(top = 12.dp))
+            ChannelGrid(shown, padding = PaddingValues(top = 4.dp, bottom = 40.dp, end = 8.dp)) { i ->
+                val playlist = shown.map { Playable("radio:" + it.name, it.name, "Radio · " + it.group, emptyList(), url = it.url, referer = it.referer) }
+                PlayerActivity.startLive(ctx, playlist, i)
+            }
         }
     }
 }
