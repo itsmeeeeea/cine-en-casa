@@ -166,6 +166,23 @@ data class Channel(val name: String, val url: String, val logo: String?, val ref
 
 object ChannelService {
     private val rtve = listOf("La 1", "La 2", "24h", "Clan", "Teledeporte")
+    /**
+     * Lista negra de Paco: canales que no deben salir nunca, aunque cambie la lista de tdtchannels.
+     * Para añadir uno, escribe aquí una parte de su nombre (sin importar mayúsculas ni tildes).
+     */
+    private val blacklist = listOf(
+        "el toro",
+        "trece",
+        "13tv",
+        "13 tv",
+        "caza",
+    )
+
+    private fun blacklisted(name: String): Boolean {
+        val n = NameParser.normalize(name)
+        return blacklist.any { n.contains(NameParser.normalize(it)) }
+    }
+
     private val radioName = Regex("""(?i)(\bradio\b|\brne\b|\bcadena ser\b|\bcope\b|\bonda cero\b|\bfm\b)""")
 
     private fun parse(url: String): List<Channel> {
@@ -194,7 +211,7 @@ object ChannelService {
      * Sin YouTube y sin emisoras de radio, que van en su propia pestaña.
      */
     fun tv(regionCode: String): List<Channel> {
-        val all = parse("https://www.tdtchannels.com/lists/tv.json").filter { !radioName.containsMatchIn(it.name) }
+        val all = parse("https://www.tdtchannels.com/lists/tv.json").filter { !radioName.containsMatchIn(it.name) && !blacklisted(it.name) }
         val norm = { s: String -> NameParser.normalize(s) }
         val first = rtve.mapNotNull { n -> all.firstOrNull { norm(it.name) == norm(n) } }
         val keys = Regions.regionalChannels[regionCode].orEmpty()
