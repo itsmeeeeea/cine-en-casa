@@ -349,18 +349,19 @@ fun CamerasContent(vm: AppViewModel) {
     val playlist = remember(cfg) {
         cfg.cameras.mapIndexed { i, ip -> Playable("cam:$ip", "Cámara ${i + 1}", ip, emptyList(), url = CameraService.rtspUrl(ip, cfg.camUser, cfg.camPass)) }
     }
-    Row(Modifier.fillMaxSize().padding(start = 64.dp, end = 64.dp, top = 24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.fillMaxSize().padding(start = 56.dp, end = 48.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (playlist.isNotEmpty()) {
                 // Cada cámara con su imagen en directo (calidad baja, sin sonido), una encima de otra.
                 androidx.compose.foundation.lazy.LazyColumn(
                     Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
                     items(playlist.size) { i ->
                         val cam = playlist[i]
                         val ip = cfg.cameras[i]
-                        FocusBox(onClick = { PlayerActivity.startLive(ctx, playlist, i) }, focusedScale = 1.02f, modifier = Modifier.width(470.dp).height(264.dp)) {
+                        FocusBox(onClick = { PlayerActivity.startLive(ctx, playlist, i) }, focusedScale = 1.02f, modifier = Modifier.width(520.dp).height(292.dp)) {
                             Box(Modifier.fillMaxSize().background(Color.Black)) {
                                 LiveVideo(CameraService.rtspUrl(ip, cfg.camUser, cfg.camPass, hd = false))
                                 Text(
@@ -380,11 +381,9 @@ fun CamerasContent(vm: AppViewModel) {
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (playlist.isEmpty()) {
                 Pill(if (searching) "Buscando…" else "Buscar cámaras otra vez", onClick = { searchedOnce = true; vm.findCameras() })
-                if (cfg.cameras.isNotEmpty()) Pill("Quitar la última", onClick = { vm.removeCamera(cfg.cameras.last()) })
             }
-            if (found.isNotEmpty()) Text("Encontradas en la última búsqueda: ${found.joinToString(", ")}", color = TextDim, fontSize = 13.sp)
         }
         // Pasos para configurarlas desde el móvil
         Column(
@@ -404,6 +403,12 @@ fun CamerasContent(vm: AppViewModel) {
                 if (cfg.camUser.isBlank()) "Estado: falta el usuario de las cámaras." else "Estado: usuario \"${cfg.camUser}\" guardado.",
                 color = if (cfg.camUser.isBlank()) Color(0xFFFFB74D) else Color(0xFF81C784), fontSize = 13.sp,
             )
+            Text("OK sobre una cámara: verla en grande. En grande, ▲ ▼ pasan de una a otra.", color = TextDim, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(if (searching) "Buscando…" else "Buscar otra vez", onClick = { searchedOnce = true; vm.findCameras() })
+                if (cfg.cameras.isNotEmpty()) Pill("Quitar la última", onClick = { vm.removeCamera(cfg.cameras.last()) })
+            }
+            if (found.isNotEmpty()) Text("Encontradas: ${found.joinToString(", ")}", color = TextDim, fontSize = 12.sp)
         }
     }
 }
