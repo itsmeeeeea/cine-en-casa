@@ -5,6 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val osKey: String = System.getenv("OPENSUBTITLES_KEY") ?: ""
 val tmdbKey: String = System.getenv("TMDB_KEY")?.takeIf { it.isNotBlank() } ?: (project.findProperty("tmdbKey") as String? ?: "")
 val buildNumber: Int = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
@@ -19,6 +20,7 @@ android {
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
         buildConfigField("String", "TMDB_KEY", "\"$tmdbKey\"")
+        buildConfigField("String", "OPENSUBTITLES_KEY", "\"$osKey\"")
         ndk { abiFilters += listOf("armeabi-v7a") }
     }
 

@@ -21,6 +21,7 @@ jobs:
       - name: Compilar
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          OPENSUBTITLES_KEY: ${{ secrets.OPENSUBTITLES_KEY }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
