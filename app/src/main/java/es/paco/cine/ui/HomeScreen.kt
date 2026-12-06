@@ -152,7 +152,16 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
         PillGroup {
             val tabs = listOf(AppViewModel.Tab.MiTv to "KITTV", AppViewModel.Tab.Directo to "Directo", AppViewModel.Tab.Radio to "Radio", AppViewModel.Tab.Camaras to "Cámaras")
             tabs.forEach { (t, label) ->
-                GroupTab(label, selected = tab == t, onClick = { vm.tab.value = t }, modifier = if (tab == t) Modifier.focusRequester(tabFocus) else Modifier)
+                GroupTab(
+                    label, selected = tab == t, onClick = { vm.tab.value = t },
+                    modifier = if (tab == t) Modifier.focusRequester(tabFocus) else Modifier,
+                    leading = if (t == AppViewModel.Tab.MiTv) ({
+                        androidx.compose.foundation.Image(
+                            androidx.compose.ui.res.painterResource(es.paco.cine.R.drawable.kittv_logo), null,
+                            Modifier.height(20.dp),
+                        )
+                    }) else null,
+                )
             }
             GroupTab("Ajustes", selected = false, onClick = { vm.navigate(Screen.Settings) }, leading = { GearIcon() })
         }
