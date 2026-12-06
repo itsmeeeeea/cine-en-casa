@@ -24,7 +24,12 @@ jobs:
           OPENSUBTITLES_KEY: ${{ secrets.OPENSUBTITLES_KEY }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          set +e
+          ./gradlew --no-daemon assembleRelease 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          grep -E '^e: |error:|FAILURE|What went wrong' -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+          [ "$status" -eq 0 ] || exit $status
+          set -e
           cp app/build/outputs/apk/release/app-release.apk cine.apk
       - name: Publicar versión
         if: github.ref == 'refs/heads/main'
