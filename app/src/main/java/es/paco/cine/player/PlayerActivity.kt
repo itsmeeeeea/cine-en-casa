@@ -235,7 +235,15 @@ class PlayerActivity : ComponentActivity() {
         media.setHWDecoderEnabled(true, false)
         media.addOption(if (live) ":network-caching=1500" else ":network-caching=3000")
         item.referer?.let { media.addOption(":http-referrer=$it") }
-        if (item.url != null && item.url.startsWith("rtsp")) media.addOption(":rtsp-tcp")
+        if (item.url != null && item.url.startsWith("rtsp")) {
+            media.addOption(":rtsp-tcp")
+            // Algunas cámaras solo aceptan el usuario y la contraseña por estas opciones.
+            val info = Uri.parse(item.url).encodedUserInfo
+            if (info != null) {
+                media.addOption(":rtsp-user=" + Uri.decode(info.substringBefore(':')))
+                media.addOption(":rtsp-pwd=" + Uri.decode(info.substringAfter(':', "")))
+            }
+        }
         if (item.url == null && cfg.user.isNotBlank()) {
             media.addOption(":smb-user=${cfg.user}")
             media.addOption(":smb-pwd=${cfg.password}")
@@ -302,10 +310,33 @@ class PlayerActivity : ComponentActivity() {
                 } else finish()
             }
             MediaPlayer.Event.EncounteredError -> {
+                val item = items[index]
+                val url = item.url
+                // Cámara: probar la calidad baja (stream2) antes de dar error.
+                if (url != null && url.startsWith("rtsp") && url.endsWith("/stream1")) {
+                    items = items.toMutableList().also { it[index] = item.copy(url = url.removeSuffix("/stream1") + "/stream2") }
+                    startItem(index, 0)
+                    return
+                }
                 buffering = false
-                error = if (live) "No se puede ver \"${items[index].title}\" ahora mismo. Pulsa ▲ o ▼ para cambiar."
-                else "No se puede reproducir este archivo. Comprueba que el disco sigue conectado al router."
                 controlsVisible = true
+                if (url != null && url.startsWith("rtsp")) {
+                    error = "Comprobando la cámara…"
+                    val host = Uri.parse(url).host
+                    Thread {
+                        val reachable = runCatching {
+                            java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, 554), 2500) }
+                            true
+                        }.getOrDefault(false)
+                        runOnUiThread {
+                            error = if (!reachable) "La cámara $host no responde. Comprueba que está encendida y en la misma wifi."
+                            else "La cámara $host rechaza la conexión. Revisa el usuario y la contraseña de la \"Cuenta de la cámara\" en la app Tapo y activa \"Compatibilidad con terceros\" si aparece."
+                        }
+                    }.start()
+                } else {
+                    error = if (live) "No se puede ver \"${item.title}\" ahora mismo. Pulsa ▲ o ▼ para cambiar."
+                    else "No se puede reproducir este archivo. Comprueba que el disco sigue conectado al router."
+                }
             }
         }
     }
