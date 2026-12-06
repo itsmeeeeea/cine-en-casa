@@ -150,7 +150,7 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
     Row(Modifier.fillMaxWidth().padding(start = 56.dp, end = 56.dp, top = 30.dp), verticalAlignment = Alignment.CenterVertically) {
         // Pastilla 1: secciones y Ajustes.
         PillGroup {
-            val tabs = listOf(AppViewModel.Tab.MiTv to "Mi TV", AppViewModel.Tab.Directo to "Directo", AppViewModel.Tab.Radio to "Radio", AppViewModel.Tab.Camaras to "Cámaras")
+            val tabs = listOf(AppViewModel.Tab.MiTv to "KITTV", AppViewModel.Tab.Directo to "Directo", AppViewModel.Tab.Radio to "Radio", AppViewModel.Tab.Camaras to "Cámaras")
             tabs.forEach { (t, label) ->
                 GroupTab(label, selected = tab == t, onClick = { vm.tab.value = t }, modifier = if (tab == t) Modifier.focusRequester(tabFocus) else Modifier)
             }
