@@ -186,7 +186,7 @@ class Repository private constructor(private val context: Context) {
                     )
                 } else if (!hasMoviesFolder || NameParser.isInMoviesFolder(f.segments)) {
                     val info = NameParser.parseMovie(f.segments)
-                    val t = NameParser.clean(info.title).ifBlank { info.title }
+                    val t = NameParser.unleet(NameParser.printable(info.title)).ifBlank { info.title }
                     movies += Movie(
                         path = f.path, fileTitle = t, title = t, year = info.year,
                         addedAt = f.modified, subtitles = subsFor(f), is4k = NameParser.is4k(f.path),
@@ -221,7 +221,7 @@ class Repository private constructor(private val context: Context) {
                     eps.map { if (it.episode == 0) it.copy(episode = ++next) else it }
                 }.sortedWith(compareBy({ it.season }, { it.episode }))
                 val prev = oldShows[key]
-                val base = Show(key = key, title = NameParser.clean(name).ifBlank { name }, episodes = episodes)
+                val base = Show(key = key, title = NameParser.unleet(NameParser.printable(name)).ifBlank { name }, episodes = episodes)
                 val prevEpisodes = prev?.episodes?.associateBy { it.path }.orEmpty()
                 val allKnown = prev?.tmdbId != null && episodes.all { prevEpisodes[it.path]?.title?.isNotBlank() == true }
                 when {

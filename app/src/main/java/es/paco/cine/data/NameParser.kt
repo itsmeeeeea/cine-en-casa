@@ -36,8 +36,28 @@ object NameParser {
     fun isInAlbumFolder(segments: List<String>) =
         top(segments) == "recovery" || segments.dropLast(1).any { albumFolder.containsMatchIn(it.trim()) }
     /** Quita caracteres que la tele no sabe pintar (salen como cuadraditos). */
-    fun clean(s: String): String =
+    fun printable(s: String): String =
         s.replace(Regex("""[\p{C}\p{Co}\uFFFD\u25A1\u25AF]"""), " ").replace(Regex("""\s+"""), " ").trim()
+
+    /**
+     * Nombres escritos con números en vez de letras (R0S3W00D → ROSEWOOD): en palabras que
+     * mezclan letras y números, 0→O, 1→I, 3→E, 4→A. No toca números sueltos (años, episodios).
+     */
+    fun unleet(s: String): String = Regex("""[\p{L}\d]+""").replace(s) { m ->
+        val w = m.value
+        if (w.any { it.isLetter() } && w.any { it in "0134" } && !Regex("""(?i)^(s\d+e\d+|\d+x\d+|\d+p|x26\d|h26\d|\d+k|\d+(st|nd|rd|th|º|ª))$""").matches(w)) {
+            val upper = w.filter { it.isLetter() }.all { it.isUpperCase() }
+            w.map { c ->
+                when (c) {
+                    '0' -> if (upper) 'O' else 'o'
+                    '1' -> if (upper) 'I' else 'i'
+                    '3' -> if (upper) 'E' else 'e'
+                    '4' -> if (upper) 'A' else 'a'
+                    else -> c
+                }
+            }.joinToString("")
+        } else w
+    }
 
     fun is4k(path: String) = Regex("""(?i)(2160p|\b4k\b|\buhd\b)""").containsMatchIn(path)
 

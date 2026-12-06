@@ -466,7 +466,7 @@ private fun AlbumGrid(vm: AppViewModel) {
         ) {
             groups.forEach { (folder, list) ->
                 item(key = "h:$folder", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                    Text(NameParser.clean(folder.substringAfterLast('/')), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(NameParser.printable(folder.substringAfterLast('/')), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 }
                 itemsIndexed(list, key = { _, p -> p.path }) { _, p ->
                     val i = lib.photos.indexOf(p)

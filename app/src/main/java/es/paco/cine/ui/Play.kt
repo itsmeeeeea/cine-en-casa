@@ -44,7 +44,7 @@ fun playEpisode(ctx: Context, vm: AppViewModel, s: Show, e: Episode, resume: Boo
 
 /** Vídeo del Álbum (Recovery): se reproduce con el reproductor normal. */
 fun playAlbumVideo(ctx: Context, p: Photo) {
-    val name = NameParser.clean(p.path.substringAfterLast('/').substringBeforeLast('.')).ifBlank { "Vídeo" }
+    val name = NameParser.printable(p.path.substringAfterLast('/').substringBeforeLast('.')).ifBlank { "Vídeo" }
     PlayerActivity.start(ctx, listOf(Playable(p.path, name, "Álbum", emptyList())), 0)
 }
 
