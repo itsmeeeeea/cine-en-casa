@@ -14,7 +14,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "es.paco.micine"
+        applicationId = "es.paco.kittv"
         minSdk = 25
         targetSdk = 34
         versionCode = buildNumber
