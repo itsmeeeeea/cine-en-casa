@@ -15,6 +15,8 @@ class PhoneConfigServer(
     private val onSave: (Map<String, String>) -> Unit,
 ) {
     @Volatile private var server: ServerSocket? = null
+    /** Si la tele está en "Corregir", el título que se está corrigiendo (sale arriba en la página). */
+    @Volatile var fixTarget: String? = null
     val port = 8080
 
     fun address(): String? = runCatching {
@@ -80,6 +82,14 @@ class PhoneConfigServer(
         out.flush()
     }
 
+    private fun fixSection(): String {
+        val t = fixTarget ?: return ""
+        return "<h3>Corregir nombre</h3><small>Ahora en la tele: ${esc(t)}</small>" +
+            "<label>Título correcto</label><input name=\"fixTitle\" value=\"${esc(t)}\">" +
+            "<label>Año (opcional)</label><input name=\"fixYear\" inputmode=\"numeric\">" +
+            "<button type=\"submit\">Corregir</button>"
+    }
+
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
 
     private fun page(c: ServerConfig, saved: Boolean): String = """
@@ -92,6 +102,7 @@ button{margin-top:20px;width:100%;padding:14px;font-size:17px;font-weight:600;bo
 <h2>Cine en casa · Ajustes</h2>
 ${if (saved) "<p class=ok>Guardado. Ya puedes volver a la tele.</p>" else ""}
 <form method="post">
+${fixSection()}
 <h3>General</h3><label>Ciudad (vacío = automática por internet)</label><input name="city" value="${esc(c.city)}">
 <label>Enlace privado del calendario (iCal / .ics)</label><input name="ical" value="${esc(c.icalUrl)}" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics">
 <small>Google Calendar: Configuración &gt; tu calendario &gt; Dirección secreta en formato iCal.</small>
@@ -99,6 +110,10 @@ ${if (saved) "<p class=ok>Guardado. Ya puedes volver a la tele.</p>" else ""}
 <label>Usuario de la "Cuenta de la cámara"</label><input name="camUser" value="${esc(c.camUser)}">
 <label>Cámaras Tapo: contraseña (vacío = no cambiar)</label><input name="camPass" type="password">
 <label>IP de las cámaras, separadas por comas</label><input name="cameras" value="${esc(c.cameras.joinToString(", "))}">
+<h3>Subtítulos (OpenSubtitles)</h3><small>Tu cuenta de opensubtitles.com.</small>
+<label>Usuario de OpenSubtitles</label><input name="osUser" value="${esc(c.osUser)}">
+<label>Contraseña de OpenSubtitles (vacío = no cambiar)</label><input name="osPass" type="password">
+<h3>Disco y carátulas</h3>
 <label>Usuario del disco (vacío = invitado)</label><input name="user" value="${esc(c.user)}">
 <label>Contraseña del disco (vacío = no cambiar)</label><input name="password" type="password">
 <label>Clave de TMDB (carátulas)</label><input name="tmdb" value="${esc(c.tmdbKey)}">

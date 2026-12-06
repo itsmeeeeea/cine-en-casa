@@ -98,6 +98,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearStatus() { _status.value = null }
+    fun showStatus(msg: String) { _status.value = msg }
 
     /** Finds the router's disk on its own and scans it. */
     fun autoSetup(user: String = config.value.user, password: String = config.value.password) {
@@ -234,6 +235,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveConfig(c: es.paco.cine.data.ServerConfig) = repo.saveConfig(c)
 
+    /** Cambia un ajuste de una pulsación. */
+    fun update(f: (ServerConfig) -> ServerConfig) = repo.saveConfig(f(config.value))
+
+    /** Título escrito desde el móvil en "Corregir" (título, año). */
+    private val _phoneFix = MutableStateFlow<Pair<String, Int?>?>(null)
+    val phoneFix = _phoneFix.asStateFlow()
+    fun consumePhoneFix() { _phoneFix.value = null }
+
+    /** null = sin comprobar, true/false = la clave de TMDB funciona o no. */
+    private val _tmdbOk = MutableStateFlow<Boolean?>(null)
+    val tmdbOk = _tmdbOk.asStateFlow()
+    fun checkTmdb() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val key = repo.tmdbKey
+            _tmdbOk.value = if (key.isBlank()) false else runCatching { Tmdb(key).checkKey() }.getOrDefault(false)
+        }
+    }
+
+    fun hideChannel(name: String) {
+        val c = config.value
+        repo.saveConfig(c.copy(hiddenChannels = (c.hiddenChannels + name).distinct(), favChannels = c.favChannels - name))
+        _status.value = "\"$name\" oculto. Para recuperarlo: Ajustes → Canales ocultos."
+    }
+
+    fun unhideChannel(name: String) {
+        val c = config.value
+        repo.saveConfig(c.copy(hiddenChannels = c.hiddenChannels - name))
+    }
+
+    /** Guarda el nombre escrito a mano aunque no haya ficha en TMDB. */
+    fun renameManually(isShow: Boolean, id: String, title: String, year: Int?) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repo.renameManually(isShow, id, title, year) }
+            _status.value = "Nombre guardado: $title"
+            back()
+        }
+    }
+
     /** Página web para escribir los ajustes desde el móvil. */
     val phoneServer = es.paco.cine.data.PhoneConfigServer({ config.value }) { form ->
         val old = config.value
@@ -245,8 +284,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             user = form["user"]?.trim() ?: old.user,
             password = form["password"]?.takeIf { it.isNotEmpty() } ?: old.password,
             tmdbKey = form["tmdb"]?.trim() ?: old.tmdbKey,
+            osUser = form["osUser"]?.trim() ?: old.osUser,
+            osPass = form["osPass"]?.takeIf { it.isNotEmpty() } ?: old.osPass,
         )
         repo.saveConfig(c)
+        form["fixTitle"]?.trim()?.takeIf { it.isNotEmpty() }?.let { t ->
+            _phoneFix.value = t to form["fixYear"]?.trim()?.toIntOrNull()
+        }
+        // Clave de TMDB nueva: comprobarla y volver a buscar las carátulas.
+        if (c.tmdbKey != old.tmdbKey) { checkTmdb(); rescan() }
         val city = form["city"]?.trim()
         if (city != null && city != old.city) setCity(city) else refreshExtras()
         _status.value = "Ajustes guardados desde el móvil"

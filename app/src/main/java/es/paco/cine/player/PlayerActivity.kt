@@ -76,6 +76,7 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_ITEMS = "items"
         private const val EXTRA_START = "start"
         private const val EXTRA_LIVE = "live"
+        private const val EXTRA_SAVER = "saver"
         private val SUB_SIZES = listOf("Pequeño" to 20, "Normal" to 16, "Grande" to 12, "Muy grande" to 9)
 
         fun start(ctx: Context, items: List<Playable>, startMs: Long) {
@@ -90,6 +91,15 @@ class PlayerActivity : ComponentActivity() {
             val i = Intent(ctx, PlayerActivity::class.java)
                 .putExtra(EXTRA_ITEMS, Json.encodeToString(items))
                 .putExtra(EXTRA_LIVE, index)
+            ctx.startActivity(i)
+        }
+
+        /** Salvapantallas de cámaras: cualquier botón lo cierra; si autoCloseMs > 0, se cierra solo. */
+        fun startSaver(ctx: Context, items: List<Playable>, autoCloseMs: Long) {
+            val i = Intent(ctx, PlayerActivity::class.java)
+                .putExtra(EXTRA_ITEMS, Json.encodeToString(items))
+                .putExtra(EXTRA_LIVE, 0)
+                .putExtra(EXTRA_SAVER, autoCloseMs)
             ctx.startActivity(i)
         }
     }
@@ -113,6 +123,8 @@ class PlayerActivity : ComponentActivity() {
     private var lastInteraction by mutableLongStateOf(System.currentTimeMillis())
 
     private var live = false
+    private var saver = -1L
+    private val saverHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pendingSeek = 0L
     private var lastSaved = 0L
     private val prefs by lazy { getSharedPreferences("player", MODE_PRIVATE) }
@@ -132,6 +144,19 @@ class PlayerActivity : ComponentActivity() {
             index = liveIndex.coerceIn(0, items.size - 1)
             controlsVisible = false
             toast = items[index].title
+        }
+        saver = intent.getLongExtra(EXTRA_SAVER, -1L)
+        if (saver >= 0) {
+            toast = null
+            // Salvapantallas: varias cámaras se van turnando cada 20 s.
+            val rotate = object : Runnable {
+                override fun run() {
+                    if (items.size > 1) switchChannel(1)
+                    saverHandler.postDelayed(this, 20_000)
+                }
+            }
+            saverHandler.postDelayed(rotate, 20_000)
+            if (saver > 0) saverHandler.postDelayed({ finish() }, saver)
         }
 
         val root = FrameLayout(this)
@@ -221,6 +246,29 @@ class PlayerActivity : ComponentActivity() {
         p.media = media
         media.release()
         p.play()
+        // Si el vídeo no trae subtítulos, se baja el español (España) solo.
+        if (!live && item.subtitles.isEmpty() && "es" in cfg.subLangs) fetchSubtitle(item, "es", announce = false)
+    }
+
+    /** Busca y añade un subtítulo de OpenSubtitles en segundo plano. */
+    private fun fetchSubtitle(item: Playable, lang: String, announce: Boolean) {
+        val cfg = repo.config.value
+        val subs = es.paco.cine.data.Subtitles(cacheDir, cfg.osUser, cfg.osPass)
+        if (!subs.enabled) { if (announce) toast = "Falta la clave de OpenSubtitles"; return }
+        val name = es.paco.cine.data.Subtitles.names[lang] ?: lang
+        if (announce) toast = "Buscando subtítulos en $name…"
+        Thread {
+            val f = runCatching { subs.fetch(item, lang) }.getOrNull()
+            runOnUiThread {
+                if (items.getOrNull(index)?.path != item.path) return@runOnUiThread
+                if (f != null) {
+                    player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
+                    toast = "Subtítulos en $name"
+                } else if (announce) {
+                    toast = "No he encontrado subtítulos en $name"
+                }
+            }
+        }.start()
     }
 
     private fun onPlayerEvent(ev: MediaPlayer.Event) {
@@ -343,8 +391,17 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        saverHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         lastInteraction = System.currentTimeMillis()
+        if (saver >= 0) {
+            if (event.action == KeyEvent.ACTION_UP) finish()
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
@@ -559,6 +616,13 @@ class PlayerActivity : ComponentActivity() {
                 val name = if (t.id < 0) "Sin subtítulos" else t.name
                 (name + if (t.id == p?.spuTrack) "  ✓" else "") to { p?.spuTrack = t.id; menu = null }
             }.ifEmpty { listOf<Pair<String, () -> Unit>>("Este vídeo no tiene subtítulos" to { menu = null }) } +
+                (if (live) emptyList() else repo.config.value.subLangs.map { lang ->
+                    "Buscar en ${es.paco.cine.data.Subtitles.names[lang] ?: lang}" to {
+                        menu = null
+                        items.getOrNull(index)?.let { fetchSubtitle(it, lang, announce = true) }
+                        Unit
+                    }
+                }) +
                 SUB_SIZES.map { (label, size) ->
                     ("Tamaño: $label" + if (prefs.getInt("subSize", 16) == size) "  ✓" else "") to { menu = null; restartWithNewSubSize(size) }
                 }

@@ -3,11 +3,15 @@ package es.paco.cine.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,16 +64,23 @@ import es.paco.cine.data.SmbImage
 import es.paco.cine.player.PlayerActivity
 
 @Composable
-private fun ChannelGrid(channels: List<Channel>, favs: List<String> = emptyList(), onToggleFav: ((String) -> Unit)? = null, onPlay: (Int) -> Unit) {
+private fun ChannelGrid(
+    channels: List<Channel>,
+    favs: List<String> = emptyList(),
+    onToggleFav: ((String) -> Unit)? = null,
+    onFocus: (Channel) -> Unit = {},
+    padding: PaddingValues = PaddingValues(start = 64.dp, end = 64.dp, top = 12.dp, bottom = 48.dp),
+    onPlay: (Int) -> Unit,
+) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(170.dp),
-        contentPadding = PaddingValues(start = 64.dp, end = 64.dp, top = 12.dp, bottom = 48.dp),
+        columns = GridCells.Adaptive(150.dp),
+        contentPadding = padding,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         itemsIndexed(channels, key = { _, c -> c.name + c.url }) { i, c ->
             FocusBox(
-                onClick = { onPlay(i) }, focusedScale = 1.05f,
+                onClick = { onPlay(i) }, focusedScale = 1.05f, onFocused = { onFocus(c) },
                 modifier = Modifier.height(96.dp).onPreviewKeyEvent { e ->
                     // Botón ☰ del mando: marcar o quitar favorito.
                     if (onToggleFav != null && e.key == Key.Menu) {
@@ -94,16 +105,45 @@ private fun ChannelGrid(channels: List<Channel>, favs: List<String> = emptyList(
     }
 }
 
+/**
+ * Fila de filtros (chips). No es perezosa para que todos los chips existan y el mando pueda
+ * bajar de País a Categoría (antes saltaba directamente a los canales).
+ */
 @Composable
-private fun FilterRow(label: String, options: List<String>, selected: String, onSelect: (String) -> Unit) {
+private fun FilterRow(
+    label: String,
+    options: List<String>,
+    selected: String,
+    rowFocus: FocusRequester? = null,
+    up: FocusRequester? = null,
+    down: FocusRequester? = null,
+    onSelect: (String) -> Unit,
+) {
     Row(Modifier.padding(start = 64.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextDim, fontSize = 14.sp, modifier = Modifier.width(84.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 64.dp)) {
-            items(options) { o -> Pill(o, selected = o == selected, onClick = { onSelect(o) }) }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(end = 64.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { o ->
+                val isSel = o == selected
+                Pill(
+                    o, selected = isSel, onClick = { onSelect(o) },
+                    focusRequester = if (isSel) rowFocus else null,
+                    modifier = Modifier.focusProperties {
+                        if (up != null) this.up = up
+                        if (down != null) this.down = down
+                    },
+                )
+            }
         }
     }
 }
 
+/**
+ * Directo: categorías a la izquierda, canales en el centro y vista previa (sin sonido)
+ * del canal con el foco a la derecha. OK abre el canal a pantalla completa.
+ */
 @Composable
 fun LiveContent(vm: AppViewModel) {
     val ctx = LocalContext.current
@@ -111,31 +151,129 @@ fun LiveContent(vm: AppViewModel) {
     val loading by vm.channelsLoading.collectAsState()
     val cfg by vm.config.collectAsState()
     val favs = cfg.favChannels
-    var country by rememberSaveable { mutableStateOf("Todos") }
-    var group by rememberSaveable { mutableStateOf("Todas") }
+    val hidden = cfg.hiddenChannels
+    var country by rememberSaveable { mutableStateOf("España") }
+    var group by rememberSaveable { mutableStateOf(if (cfg.favChannels.isNotEmpty()) "★ Favoritos" else "Todas") }
+    var focused by remember { mutableStateOf<Channel?>(null) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { vm.loadChannels() }
 
-    val countries = remember(channels) { listOf("Todos") + channels.map { it.country }.filter { it.isNotBlank() }.distinct() }
-    val groups = remember(channels, country, favs.isEmpty()) { listOf("Todas") + (if (favs.isNotEmpty()) listOf("★ Favoritos") else emptyList()) + channels.filter { country == "Todos" || it.country == country }.map { it.group }.distinct() }
-    val shown = remember(channels, country, group, favs) {
-        channels.filter {
-            (country == "Todos" || it.country == country) &&
-                (group == "Todas" || it.group == group || (group == "★ Favoritos" && it.name in favs))
-        }.let { list -> if (group == "Todas") list.sortedBy { if (it.name in favs) 0 else 1 } else list }
+    val visible = remember(channels, hidden) { channels.filter { it.name !in hidden } }
+    val countries = remember(visible) { listOf("Todos") + visible.map { it.country }.filter { it.isNotBlank() }.distinct() }
+    if (country !in countries && countries.size > 1) country = countries.getOrElse(1) { "Todos" }
+    val inCountry = remember(visible, country) { visible.filter { country == "Todos" || it.country == country } }
+    val groups = remember(inCountry, favs.isEmpty()) {
+        (if (favs.isNotEmpty()) listOf("★ Favoritos") else emptyList()) + listOf("Todas") + inCountry.map { it.group }.filter { it.isNotBlank() }.distinct()
     }
-    Column(Modifier.fillMaxSize()) {
-        if (countries.size > 2) FilterRow("País", countries, country) { country = it; group = "Todas" }
-        FilterRow("Categoría", groups, group) { group = it }
-        when {
-            loading && channels.isEmpty() -> Text("Cargando canales…", color = TextDim, modifier = Modifier.padding(start = 64.dp, top = 20.dp))
-            channels.isEmpty() -> Text("No se ha podido cargar la lista de canales. Comprueba la conexión a internet.", color = TextDim, modifier = Modifier.padding(start = 64.dp, top = 20.dp))
-        }
-        Text("Pulsa ☰ en el mando sobre un canal para marcarlo como favorito.", color = TextDim, fontSize = 12.sp, modifier = Modifier.padding(start = 64.dp, top = 8.dp))
-        ChannelGrid(shown, favs, { vm.toggleFavorite(it) }) { i ->
-            val playlist = shown.map { Playable("tv:" + it.name, it.name, it.group, emptyList(), url = it.url, referer = it.referer) }
-            PlayerActivity.startLive(ctx, playlist, i)
+    val shown = remember(inCountry, group, favs) {
+        when (group) {
+            "Todas" -> inCountry.sortedBy { if (it.name in favs) 0 else 1 }
+            "★ Favoritos" -> visible.filter { it.name in favs }
+            else -> inCountry.filter { it.group == group }
         }
     }
+    menuFor?.let { name ->
+        ChannelOptions(name, name in favs, onFav = { vm.toggleFavorite(name); menuFor = null }, onHide = { vm.hideChannel(name); menuFor = null }, onClose = { menuFor = null })
+    }
+    Row(Modifier.fillMaxSize().padding(start = 56.dp, end = 40.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        // Izquierda: país y categorías.
+        androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.width(190.dp).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 40.dp),
+        ) {
+            if (countries.size > 2) {
+                item("pais") {
+                    Pill("País: $country", onClick = {
+                        val i = countries.indexOf(country)
+                        country = countries[(i + 1) % countries.size]
+                        group = "Todas"
+                    })
+                }
+            }
+            items(groups, key = { "g:$it" }) { g ->
+                GroupTab(g, selected = g == group, onClick = { group = g }, small = true)
+            }
+        }
+        // Centro: canales.
+        Column(Modifier.weight(1f)) {
+            when {
+                loading && channels.isEmpty() -> Text("Cargando canales…", color = TextDim, modifier = Modifier.padding(top = 12.dp))
+                channels.isEmpty() -> Text("No se ha podido cargar la lista de canales. Comprueba la conexión a internet.", color = TextDim, modifier = Modifier.padding(top = 12.dp))
+                shown.isEmpty() -> Text("No hay canales en esta categoría.", color = TextDim, modifier = Modifier.padding(top = 12.dp))
+            }
+            ChannelGrid(shown, favs, { menuFor = it }, onFocus = { focused = it }, padding = PaddingValues(top = 4.dp, bottom = 40.dp, end = 8.dp)) { i ->
+                val playlist = shown.map { Playable("tv:" + it.name, it.name, it.group, emptyList(), url = it.url, referer = it.referer) }
+                PlayerActivity.startLive(ctx, playlist, i)
+            }
+        }
+        // Derecha: vista previa.
+        Column(Modifier.width(340.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.width(340.dp).height(191.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black)) {
+                val ch = focused
+                if (ch != null) LivePreview(ch) else Text("Vista previa", color = TextDim, modifier = Modifier.align(Alignment.Center))
+            }
+            focused?.let { ch ->
+                Text(ch.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                if (ch.group.isNotBlank()) Text(ch.group, color = TextDim, fontSize = 14.sp)
+            }
+            Text("OK: ver a pantalla completa\n☰: favorito u ocultar", color = TextDim, fontSize = 13.sp)
+        }
+    }
+}
+
+/** Vídeo pequeño y sin sonido del canal con el foco; arranca tras un momento quieto. */
+@Composable
+private fun LivePreview(ch: Channel) {
+    val ctx = LocalContext.current
+    val vlc = remember { org.videolan.libvlc.LibVLC(ctx, arrayListOf("--network-caching=1500", "--no-audio")) }
+    val player = remember { org.videolan.libvlc.MediaPlayer(vlc) }
+    var layout by remember { mutableStateOf<org.videolan.libvlc.util.VLCVideoLayout?>(null) }
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { c -> org.videolan.libvlc.util.VLCVideoLayout(c).also { layout = it } },
+        modifier = Modifier.fillMaxSize(),
+    )
+    LaunchedEffect(layout) {
+        val l = layout ?: return@LaunchedEffect
+        runCatching { player.attachViews(l, null, false, false) }
+    }
+    LaunchedEffect(ch.url, layout) {
+        if (layout == null) return@LaunchedEffect
+        runCatching { player.stop() }
+        kotlinx.coroutines.delay(900)
+        runCatching {
+            val media = org.videolan.libvlc.Media(vlc, android.net.Uri.parse(ch.url))
+            ch.referer?.let { media.addOption(":http-referrer=$it") }
+            player.media = media
+            media.release()
+            player.volume = 0
+            player.play()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { player.detachViews() }
+            Thread { runCatching { player.stop(); player.release(); vlc.release() } }.start()
+        }
+    }
+}
+
+/** Opciones de un canal (botón ☰): favorito u ocultar. */
+@Composable
+private fun ChannelOptions(name: String, isFav: Boolean, onFav: () -> Unit, onHide: () -> Unit, onClose: () -> Unit) {
+    val first = remember { FocusRequester() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xF0141418)).padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Pill(if (isFav) "Quitar de favoritos" else "★ Añadir a favoritos", onClick = onFav, focusRequester = first)
+            Pill("Ocultar este canal", onClick = onHide)
+            Pill("Cancelar", onClick = onClose)
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
 @Composable
@@ -250,6 +388,7 @@ private fun SectionTitleNoPad(text: String) {
 /** Visor de fotos a pantalla completa: ◀ ▶ para pasar. */
 @Composable
 fun PhotoViewer(vm: AppViewModel, start: Int) {
+    val ctx = LocalContext.current
     val lib by vm.library.collectAsState()
     var index by remember { mutableIntStateOf(start) }
     val focus = remember { FocusRequester() }
@@ -257,7 +396,7 @@ fun PhotoViewer(vm: AppViewModel, start: Int) {
     if (photos.isEmpty()) return
     val p = photos[index.coerceIn(0, photos.size - 1)]
     FocusBox(
-        onClick = { index = (index + 1) % photos.size }, focusedScale = 1f, shape = RoundedCornerShape(0.dp),
+        onClick = { if (p.isVideo) playAlbumVideo(ctx, p) else index = (index + 1) % photos.size }, focusedScale = 1f, shape = RoundedCornerShape(0.dp),
         modifier = Modifier.fillMaxSize().focusRequester(focus).onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when (e.key) {
@@ -268,7 +407,11 @@ fun PhotoViewer(vm: AppViewModel, start: Int) {
         },
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AsyncImage(SmbImage(p.path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            if (p.isVideo) {
+                Text("▶  Vídeo · pulsa OK para verlo", color = Color.White, fontSize = 22.sp, modifier = Modifier.align(Alignment.Center))
+            } else {
+                AsyncImage(SmbImage(p.path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            }
             Text(
                 "${index + 1} / ${photos.size}   ◀ ▶", color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x99000000)).padding(8.dp),

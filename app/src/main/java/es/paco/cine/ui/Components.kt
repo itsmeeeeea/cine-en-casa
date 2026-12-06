@@ -41,11 +41,48 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 
 val Accent = Color(0xFFE50914)
-val Surface1 = Color(0xFF1A1D22)
-val Celeste = Color(0xFF4FC3F7)
-val PillBg = Color(0xFF1C1F24)
-val PillBorder = Color(0x33FFFFFF)
-val TextDim = Color(0xFFB8B8C0)
+/** Tarjetas sin imagen: gris oscuro algo translúcido, para que se note el fondo. */
+val Surface1 = Color(0xD91E1E22)
+/** Pastillas translúcidas (estilo de la referencia de Paco). */
+val PillBg = Color(0x8C141418)
+val PillBorder = Color(0x26FFFFFF)
+val ChipBg = Color(0x40FFFFFF)
+val TextDim = Color(0xFFC4C4CC)
+
+/** Aspecto elegido en Ajustes: color de acento y fondo. */
+object Look {
+    val accents = linkedMapOf(
+        "amarillo" to ("Amarillo huevo" to Color(0xFFF6C344)),
+        "rojo" to ("Rojo" to Color(0xFFE0393E)),
+        "blanco" to ("Blanco agrisado" to Color(0xFFD6D6D2)),
+        "azul" to ("Azul grisáceo" to Color(0xFF8AA4BC)),
+    )
+    val backgrounds = linkedMapOf(
+        "telon" to ("Telón" to es.paco.cine.R.drawable.fondo_telon),
+        "ondas" to ("Ondas" to es.paco.cine.R.drawable.fondo_ondas),
+        "navidad" to ("Navidad" to es.paco.cine.R.drawable.fondo_navidad),
+        "galaxia" to ("Galaxia" to es.paco.cine.R.drawable.fondo_galaxia),
+    )
+    var accentKey by mutableStateOf("amarillo")
+    var backgroundKey by mutableStateOf("telon")
+    val accent: Color get() = accents[accentKey]?.second ?: Color(0xFFF6C344)
+    val backgroundRes: Int get() = (backgrounds[backgroundKey] ?: backgrounds.values.first()).second
+}
+
+/** Color de acento (foco, progreso). Antes era celeste fijo; ahora se elige en Ajustes. */
+val Celeste: Color get() = Look.accent
+
+/** Fondo elegido, con un velo oscuro para que el texto se lea siempre. */
+@Composable
+fun AppBackground(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(Look.backgroundRes), null,
+            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+        )
+        Box(Modifier.fillMaxSize().background(Color(0x33000000)))
+    }
+}
 
 /**
  * Todas las pantallas se diseñan para 1280 de ancho (como la maqueta) y se escalan
@@ -82,6 +119,7 @@ fun FocusBox(
     shape: Shape = RoundedCornerShape(8.dp),
     focusedScale: Float = 1.08f,
     onFocused: () -> Unit = {},
+    focusBorder: Boolean = true,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -94,7 +132,7 @@ fun FocusBox(
                 if (it.isFocused) onFocused()
             }
             .clip(shape)
-            .then(if (focused) Modifier.border(3.dp, Celeste, shape) else Modifier)
+            .then(if (focused && focusBorder) Modifier.border(3.dp, Celeste, shape) else Modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

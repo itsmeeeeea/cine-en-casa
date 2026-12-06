@@ -40,6 +40,39 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
+    /** Momento de la última pulsación del mando (para el salvapantallas). */
+    private var lastInput by androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
+    private var saverOn by androidx.compose.runtime.mutableStateOf(false)
+    /** Si el salvapantallas abrió las cámaras: cuándo y cuánto debían durar. */
+    private var camsLaunchedAt = 0L
+    private var camsDuration = 0L
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        lastInput = System.currentTimeMillis()
+        if (saverOn) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) saverOn = false
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (camsLaunchedAt > 0) {
+            val elapsed = System.currentTimeMillis() - camsLaunchedAt
+            // Si las cámaras se cerraron antes de tiempo es que se pulsó un botón: fuera salvapantallas.
+            if (camsDuration == 0L || elapsed < camsDuration - 3000) saverOn = false
+            camsLaunchedAt = 0
+        }
+        lastInput = System.currentTimeMillis()
+    }
+
+    private fun launchCams(cams: List<es.paco.cine.data.Playable>, durationMs: Long) {
+        camsLaunchedAt = System.currentTimeMillis()
+        camsDuration = durationMs
+        es.paco.cine.player.PlayerActivity.startSaver(this, cams, durationMs)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -49,10 +82,25 @@ class MainActivity : ComponentActivity() {
                 val busy by vm.busy.collectAsState()
                 val homeListState = rememberLazyListState()
                 val tab by vm.tab.collectAsState()
+                val cfg by vm.config.collectAsState()
+                androidx.compose.runtime.SideEffect {
+                    es.paco.cine.ui.Look.accentKey = cfg.accent
+                    es.paco.cine.ui.Look.backgroundKey = cfg.background
+                }
+                // Salvapantallas: tras X minutos sin tocar el mando.
+                LaunchedEffect(cfg.screensaver, cfg.screensaverMin) {
+                    while (true) {
+                        delay(10_000)
+                        val idle = System.currentTimeMillis() - lastInput
+                        if (!saverOn && cfg.screensaver != "no" && idle > cfg.screensaverMin * 60_000L &&
+                            stack.last() !is Screen.PhotoView && !isFinishing
+                        ) saverOn = true
+                    }
+                }
                 BackHandler(enabled = stack.size > 1) { vm.back() }
                 BackHandler(enabled = stack.size == 1 && tab != AppViewModel.Tab.MiTv) { vm.tab.value = AppViewModel.Tab.MiTv }
                 Box(
-                    Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
+                    Modifier.fillMaxSize().onPreviewKeyEvent { e ->
                         // Atrás siempre vuelve a la pantalla anterior, aunque un campo de texto tenga el foco.
                         if (e.key == Key.Back && stack.size > 1) {
                             if (e.type == KeyEventType.KeyUp) vm.back()
@@ -60,6 +108,7 @@ class MainActivity : ComponentActivity() {
                         } else false
                     },
                 ) {
+                    es.paco.cine.ui.AppBackground()
                     when (val s = stack.last()) {
                         Screen.Home -> HomeScreen(vm, homeListState)
                         is Screen.MovieDetail -> MovieDetailScreen(vm, s.path)
@@ -68,6 +117,9 @@ class MainActivity : ComponentActivity() {
                         is Screen.PhotoView -> es.paco.cine.ui.PhotoViewer(vm, s.index)
                         Screen.Settings -> SettingsScreen(vm)
                         is Screen.FixMatch -> FixMatchScreen(vm, s.isShow, s.id, s.query)
+                    }
+                    if (saverOn) {
+                        es.paco.cine.ui.Screensaver(vm, cfg.screensaver) { cams, dur -> launchCams(cams, dur) }
                     }
                     val msg = status
                     if (msg != null) {

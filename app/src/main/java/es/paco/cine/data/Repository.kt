@@ -172,7 +172,10 @@ class Repository private constructor(private val context: Context) {
             val movies = mutableListOf<Movie>()
             val episodesByShow = linkedMapOf<String, MutableList<Pair<String, Episode>>>()
 
+            // Películas: solo la carpeta "Películas" si existe; el Álbum (Recovery) va aparte.
+            val hasMoviesFolder = videos.any { NameParser.isInMoviesFolder(it.segments) }
             for (f in videos) {
+                if (NameParser.isInAlbumFolder(f.segments)) continue
                 val ep = NameParser.parseEpisode(f.segments)
                     ?.takeIf { NameParser.isInSeriesFolder(f.segments) || !it.show.isBlank() }
                 if (ep != null) {
@@ -181,10 +184,11 @@ class Repository private constructor(private val context: Context) {
                         path = f.path, season = ep.season, episode = ep.episode,
                         addedAt = f.modified, subtitles = subsFor(f), is4k = NameParser.is4k(f.path),
                     )
-                } else {
+                } else if (!hasMoviesFolder || NameParser.isInMoviesFolder(f.segments)) {
                     val info = NameParser.parseMovie(f.segments)
+                    val t = NameParser.clean(info.title).ifBlank { info.title }
                     movies += Movie(
-                        path = f.path, fileTitle = info.title, title = info.title, year = info.year,
+                        path = f.path, fileTitle = t, title = t, year = info.year,
                         addedAt = f.modified, subtitles = subsFor(f), is4k = NameParser.is4k(f.path),
                     )
                 }
@@ -196,7 +200,7 @@ class Repository private constructor(private val context: Context) {
             val finalMovies = movies.map { m ->
                 done++
                 val prev = oldMovies[m.path]
-                if (prev?.tmdbId != null) {
+                if (prev?.tmdbId != null || prev?.manualMatch == true) {
                     prev.copy(subtitles = m.subtitles, addedAt = m.addedAt)
                 } else {
                     onStatus("Buscando carátulas ($done/$total): ${m.title}")
@@ -208,12 +212,20 @@ class Repository private constructor(private val context: Context) {
             val finalShows = episodesByShow.map { (key, list) ->
                 done++
                 val name = list.first().first
-                val episodes = list.map { it.second }.sortedWith(compareBy({ it.season }, { it.episode }))
+                // Orden: temporada, episodio y, si no hay número, orden natural del nombre del archivo.
+                val sorted = list.map { it.second }.sortedWith(
+                    compareBy<Episode>({ it.season }, { if (it.episode == 0) Int.MAX_VALUE else it.episode }, { NameParser.naturalKey(it.path.substringAfterLast('/')) }),
+                )
+                val episodes = sorted.groupBy { it.season }.flatMap { (_, eps) ->
+                    var next = (eps.maxOfOrNull { it.episode } ?: 0)
+                    eps.map { if (it.episode == 0) it.copy(episode = ++next) else it }
+                }.sortedWith(compareBy({ it.season }, { it.episode }))
                 val prev = oldShows[key]
-                val base = Show(key = key, title = name, episodes = episodes)
+                val base = Show(key = key, title = NameParser.clean(name).ifBlank { name }, episodes = episodes)
                 val prevEpisodes = prev?.episodes?.associateBy { it.path }.orEmpty()
                 val allKnown = prev?.tmdbId != null && episodes.all { prevEpisodes[it.path]?.title?.isNotBlank() == true }
                 when {
+                    prev != null && prev.tmdbId == null && prev.manualMatch -> prev.copy(episodes = episodes)
                     prev?.tmdbId != null && allKnown ->
                         prev.copy(episodes = episodes.map { e -> prevEpisodes[e.path]!!.copy(subtitles = e.subtitles, addedAt = e.addedAt) })
                     prev?.tmdbId != null -> {
@@ -228,8 +240,12 @@ class Repository private constructor(private val context: Context) {
                 }
             }
 
-            val photos = files.filter { NameParser.isAlbumPhoto(it.path) }
-                .map { Photo(it.path, it.modified) }.sortedByDescending { it.addedAt }
+            // Álbum: fotos y vídeos de la carpeta Recovery (y de carpetas Álbum/Fotos).
+            val photos = files.filter {
+                NameParser.isInAlbumFolder(it.segments) && (NameParser.isImage(it.path) || NameParser.isVideo(it.path))
+            }.map { Photo(it.path, it.modified, isVideo = NameParser.isVideo(it.path)) }
+                // Agrupadas por carpeta (cada carpeta es un grupo) y dentro en orden natural del nombre.
+                .sortedWith(compareBy({ NameParser.naturalKey(it.path.substringBeforeLast('/')) }, { NameParser.naturalKey(it.path.substringAfterLast('/')) }))
             val lib = Library(
                 photos = photos,
                 movies = finalMovies.sortedBy { NameParser.normalize(it.title) },
@@ -258,6 +274,15 @@ class Repository private constructor(private val context: Context) {
         _library.value = lib
         save(libraryFile, lib)
         updated
+    }
+
+    /** Nombre escrito a mano: se guarda aunque TMDB no lo encuentre y no se pisa al reescanear. */
+    fun renameManually(isShow: Boolean, id: String, title: String, year: Int?) {
+        val l = _library.value
+        val lib = if (isShow) l.copy(shows = l.shows.map { if (it.key == id) it.copy(title = title, year = year ?: it.year, manualMatch = true) else it })
+        else l.copy(movies = l.movies.map { if (it.path == id) it.copy(title = title, year = year ?: it.year, manualMatch = true) else it })
+        _library.value = lib
+        save(libraryFile, lib)
     }
 
     fun searchTmdb(query: String, isShow: Boolean): List<Tmdb.SearchResult> {

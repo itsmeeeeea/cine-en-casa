@@ -29,14 +29,57 @@ object NameParser {
     fun isImage(name: String) = ext(name) in IMG_EXT && !name.startsWith(".")
     /** Fotos del Álbum: imágenes dentro de una carpeta llamada Álbum, Fotos… (no las carátulas de las películas). */
     fun isAlbumPhoto(path: String) = isImage(path) && path.split('/').dropLast(1).any { albumFolder.containsMatchIn(it.trim()) }
+    private fun top(segments: List<String>) = if (segments.size > 1) normalize(segments.first()) else ""
+    /** Carpeta "Películas" (o Peliculas, Pelis, Movies) en la raíz de la carpeta compartida. */
+    fun isInMoviesFolder(segments: List<String>) = top(segments) in setOf("peliculas", "pelis", "movies", "cine")
+    /** Carpeta "Recovery" (recuerdos familiares) o carpetas Álbum/Fotos: van al Álbum. */
+    fun isInAlbumFolder(segments: List<String>) =
+        top(segments) == "recovery" || segments.dropLast(1).any { albumFolder.containsMatchIn(it.trim()) }
+    /** Quita caracteres que la tele no sabe pintar (salen como cuadraditos). */
+    fun clean(s: String): String =
+        s.replace(Regex("""[\p{C}\p{Co}\uFFFD\u25A1\u25AF]"""), " ").replace(Regex("""\s+"""), " ").trim()
+
     fun is4k(path: String) = Regex("""(?i)(2160p|\b4k\b|\buhd\b)""").containsMatchIn(path)
 
     data class EpisodeInfo(val show: String, val season: Int, val episode: Int)
     data class MovieInfo(val title: String, val year: Int?)
 
+    /** Clave para orden "natural": 2 antes de 10. */
+    fun naturalKey(s: String): String =
+        Regex("""\d+""").replace(normalize(s)) { it.value.trimStart('0').padStart(6, '0') }
+
+    /**
+     * Temporada y episodio a partir del nombre del archivo: S01E01, 1x01, 101 / 0101,
+     * "Episodio 3", "Cap 3", o un número suelto. episode = 0 si no hay ningún número.
+     */
+    fun seasonEpisode(fileName: String, folderSeason: Int?): Pair<Int, Int> {
+        val f = fileName.replace(Regex("""(?i)\b(\d{3,4}p|[xh]\.?26[45]|hevc|4k|uhd)\b"""), " ")
+        Regex("""(?i)s(\d{1,2})\s*[ex](\d{1,3})""").find(f)?.let { return it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+        Regex("""(?i)(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)""").find(f)?.let { return it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+        Regex("""(?i)(?:episodio|cap[ií]tulo|cap|ep|e)\s*\.?\s*(\d{1,3})(?!\d)""").find(f)?.let { return (folderSeason ?: 1) to it.groupValues[1].toInt() }
+        Regex("""(?<!\d)(\d{3,4})(?!\d)""").findAll(f).map { it.groupValues[1] }
+            .firstOrNull { !(it.length == 4 && it.toInt() in 1900..2099) }?.let { n ->
+                val v = n.toInt()
+                val s = v / 100
+                if (folderSeason == null || folderSeason == s) return s to v % 100
+            }
+        Regex("""(?<!\d)(\d{1,2})(?!\d)""").find(f)?.let { return (folderSeason ?: 1) to it.groupValues[1].toInt() }
+        return (folderSeason ?: 1) to 0
+    }
+
     /** segments: path segments relative to the share, last one is the file name. */
     fun parseEpisode(segments: List<String>): EpisodeInfo? {
         val file = baseName(segments.last())
+        // Regla de Paco: dentro de Series, todo lo que esté en una carpeta es de esa serie
+        // y se llama como la carpeta, aunque los archivos tengan otros nombres.
+        val sIdx = segments.indexOfFirst { it.equals("series", true) || it.equals("series tv", true) }
+        if (sIdx >= 0 && segments.size >= sIdx + 3) {
+            val show = clean(segments[sIdx + 1])
+            val folderSeason = segments.subList(sIdx + 2, segments.size - 1)
+                .mapNotNull { seasonFolder.find(it.trim())?.groupValues?.get(2)?.toIntOrNull() }.lastOrNull()
+            val (season, episode) = seasonEpisode(file, folderSeason)
+            if (show.isNotBlank()) return EpisodeInfo(show, season, episode)
+        }
         for (r in episodeRegexes) {
             val m = r.find(file) ?: continue
             val season = m.groupValues[1].toInt()

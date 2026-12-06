@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import es.paco.cine.data.Movie
+import es.paco.cine.data.NameParser
 import es.paco.cine.data.Show
 import es.paco.cine.data.SmbImage
 import es.paco.cine.data.tmdbImage
@@ -52,7 +53,7 @@ import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** Pastilla de la barra superior (pestañas y datos de la derecha). */
+/** Pastilla suelta (filtros, botones de Ajustes): chip gris translúcido; elegida = contorno blanco. */
 @Composable
 fun Pill(
     text: String,
@@ -61,26 +62,81 @@ fun Pill(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     trailingDim: String? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     val content: @Composable (Boolean) -> Unit = { focused ->
         Row(
             Modifier
-                .height(40.dp)
-                .background(if (selected) Color.White else PillBg, RoundedCornerShape(50))
-                .border(1.dp, if (focused) Celeste else if (selected) Color.White else PillBorder, RoundedCornerShape(50))
-                .padding(horizontal = 18.dp),
+                .height(38.dp)
+                .background(if (focused) Color(0x59FFFFFF) else ChipBg, RoundedCornerShape(50))
+                .border(
+                    if (focused) 2.dp else 1.5.dp,
+                    when { focused -> Celeste; selected -> Color.White; else -> Color.Transparent },
+                    RoundedCornerShape(50),
+                )
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             leading?.invoke()
-            Text(text, color = if (selected) Color.Black else Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            if (trailingDim != null) Text(trailingDim, color = TextDim, fontSize = 17.sp, maxLines = 1)
+            Text(text, color = Color.White, fontSize = 16.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+            if (trailingDim != null) Text(trailingDim, color = TextDim, fontSize = 16.sp, maxLines = 1)
         }
     }
     if (onClick != null) {
-        FocusBox(onClick = onClick, shape = RoundedCornerShape(50), focusedScale = 1.05f, modifier = modifier) { f -> content(f) }
+        FocusBox(
+            onClick = onClick, shape = RoundedCornerShape(50), focusedScale = 1.05f, focusBorder = false,
+            modifier = if (focusRequester != null) modifier.focusRequester(focusRequester) else modifier,
+        ) { f -> content(f) }
     } else {
         Box(modifier) { content(false) }
+    }
+}
+
+/** Contenedor translúcido redondeado que agrupa varias pastillas (estilo de la referencia). */
+@Composable
+fun PillGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(PillBg)
+            .border(1.dp, PillBorder, RoundedCornerShape(50))
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) { content() }
+}
+
+/** Pestaña dentro de un grupo: la elegida con contorno blanco fino y sin relleno; el resto, solo texto. */
+@Composable
+fun GroupTab(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    small: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    FocusBox(onClick = onClick, shape = RoundedCornerShape(50), focusedScale = 1.04f, focusBorder = false, modifier = modifier) { f ->
+        Row(
+            Modifier
+                .height(if (small) 34.dp else 38.dp)
+                .background(if (f) Color(0x26FFFFFF) else Color.Transparent, RoundedCornerShape(50))
+                .border(
+                    if (f) 2.dp else 1.5.dp,
+                    when { f -> Celeste; selected -> Color.White; else -> Color.Transparent },
+                    RoundedCornerShape(50),
+                )
+                .padding(horizontal = if (small) 14.dp else 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            leading?.invoke()
+            Text(
+                text, color = if (selected || f) Color.White else TextDim, maxLines = 1,
+                fontSize = if (small) 15.sp else 17.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            )
+        }
     }
 }
 
@@ -91,30 +147,39 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
     val now by produceState(LocalDateTime.now()) {
         while (true) { value = LocalDateTime.now(); delay(10_000) }
     }
-    Row(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 36.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 56.dp, end = 56.dp, top = 30.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Pastilla 1: secciones y Ajustes.
+        PillGroup {
             val tabs = listOf(AppViewModel.Tab.MiTv to "Mi TV", AppViewModel.Tab.Directo to "Directo", AppViewModel.Tab.Radio to "Radio", AppViewModel.Tab.Camaras to "Cámaras")
             tabs.forEach { (t, label) ->
-                Pill(label, selected = tab == t, onClick = { vm.tab.value = t }, modifier = if (tab == t) Modifier.focusRequester(tabFocus) else Modifier)
+                GroupTab(label, selected = tab == t, onClick = { vm.tab.value = t }, modifier = if (tab == t) Modifier.focusRequester(tabFocus) else Modifier)
             }
+            GroupTab("Ajustes", selected = false, onClick = { vm.navigate(Screen.Settings) }, leading = { GearIcon() })
         }
         Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            val w = extras.weather
-            val warn = extras.warnings.firstOrNull()
+        // Pastilla 2: tiempo, hora y avisos. Solo los avisos se pueden seleccionar, y solo si los hay.
+        val w = extras.weather
+        val warns = extras.warnings
+        PillGroup {
             if (w != null) {
-                Pill(
-                    "${w.temp} °C", leading = { WeatherIcon(w.code) },
-                    trailingDim = if (warn != null) "⚠ ${warn.text}" else extras.place.ifBlank { null },
-                )
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WeatherIcon(w.code)
+                    Text("${w.temp} °C", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    if (extras.place.isNotBlank()) Text(extras.place, color = TextDim, fontSize = 17.sp, maxLines = 1)
+                }
             }
-            Pill(now.format(DateTimeFormatter.ofPattern("HH:mm")))
-            Pill("Sin avisos", leading = { BellIcon() })
-            FocusBox(onClick = { vm.navigate(Screen.Settings) }, shape = CircleShape, focusedScale = 1.08f) { f ->
-                Box(
-                    Modifier.size(40.dp).background(PillBg, CircleShape).border(1.dp, if (f) Celeste else PillBorder, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) { GearIcon() }
+            Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp))
+            if (warns.isNotEmpty()) {
+                GroupTab(
+                    if (warns.size == 1) "1 aviso" else "${warns.size} avisos", selected = false,
+                    onClick = { vm.showStatus(warns.joinToString("\n") { "⚠ " + it.text }) },
+                    leading = { BellIcon() },
+                )
+            } else {
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BellIcon()
+                    Text("Sin avisos", color = TextDim, fontSize = 15.sp)
+                }
             }
         }
     }
@@ -123,18 +188,11 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
 @Composable
 fun SubTabs(vm: AppViewModel) {
     val sub by vm.subTab.collectAsState()
-    Row(Modifier.padding(start = 64.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(26.dp), verticalAlignment = Alignment.Top) {
+    PillGroup(Modifier.padding(start = 56.dp, top = 14.dp)) {
         listOf(AppViewModel.SubTab.Inicio to "Inicio", AppViewModel.SubTab.Series to "Series", AppViewModel.SubTab.Peliculas to "Películas", AppViewModel.SubTab.Album to "Álbum").forEach { (t, label) ->
-            FocusBox(onClick = { vm.subTab.value = t }, shape = RoundedCornerShape(4.dp), focusedScale = 1.05f) { f ->
-                Column(Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
-                    Text(label, color = if (sub == t || f) Color.White else TextDim, fontSize = 17.sp, fontWeight = if (sub == t) FontWeight.SemiBold else FontWeight.Normal)
-                    Box(Modifier.padding(top = 4.dp).width(if (sub == t) 40.dp else 0.dp).height(2.dp).background(Celeste))
-                }
-            }
+            GroupTab(label, selected = sub == t, onClick = { vm.subTab.value = t }, small = true)
         }
-        FocusBox(onClick = { vm.navigate(Screen.Search) }, shape = RoundedCornerShape(4.dp), focusedScale = 1.05f) { f ->
-            Text("Buscar", color = if (f) Color.White else TextDim, fontSize = 17.sp, modifier = Modifier.padding(2.dp))
-        }
+        GroupTab("Buscar", selected = false, onClick = { vm.navigate(Screen.Search) }, small = true)
     }
 }
 
@@ -143,7 +201,7 @@ fun HomeScreen(vm: AppViewModel, listState: LazyListState) {
     val tab by vm.tab.collectAsState()
     val sub by vm.subTab.collectAsState()
     val tabFocus = remember { FocusRequester() }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
+    Column(Modifier.fillMaxSize()) {
         TopBar(vm, tabFocus)
         when (tab) {
             AppViewModel.Tab.MiTv -> {
@@ -256,10 +314,8 @@ private fun InicioContent(vm: AppViewModel, listState: LazyListState) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 64.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         itemsIndexed(lib.photos.take(30), key = { _, p -> p.path }) { i, p ->
                             val key = "album|" + p.path
-                            FocusBox(onClick = { vm.lastHomeFocus = key; vm.navigate(Screen.PhotoView(i)) }, onFocused = { vm.lastHomeFocus = key }, modifier = restoring(key).width(220.dp).height(124.dp)) {
-                                Box(Modifier.fillMaxSize().background(Surface1)) {
-                                    AsyncImage(SmbImage(p.path), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                }
+                            FocusBox(onClick = { vm.lastHomeFocus = key; if (p.isVideo) playAlbumVideo(ctx, p) else vm.navigate(Screen.PhotoView(i)) }, onFocused = { vm.lastHomeFocus = key }, modifier = restoring(key).width(220.dp).height(124.dp)) {
+                                AlbumThumb(p)
                             }
                         }
                     }
@@ -307,47 +363,116 @@ fun ItemPoster(vm: AppViewModel, item: Any, modifier: Modifier = Modifier, onFoc
     }
 }
 
+/** Chip que cambia de opción con cada pulsación (más cómodo con el mando que un desplegable). */
+@Composable
+fun CycleChip(label: String, options: List<String>, value: String, onChange: (String) -> Unit) {
+    Pill("$label: $value", onClick = {
+        val i = options.indexOf(value)
+        onChange(options[(i + 1) % options.size])
+    })
+}
+
 @Composable
 private fun PosterGrid(vm: AppViewModel, shows: Boolean) {
     val lib by vm.library.collectAsState()
-    val items: List<Any> = if (shows) lib.shows else lib.movies
-    val first = remember { FocusRequester() }
-    if (items.isEmpty()) {
-        Text(if (shows) "No hay series en el disco." else "No hay películas en el disco.", color = TextDim, modifier = Modifier.padding(start = 64.dp, top = 24.dp))
-        return
+    val prog by vm.progress.collectAsState()
+    var estado by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Todas") }
+    var genero by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Todos") }
+    var orden by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Recientes") }
+    val all: List<Any> = if (shows) lib.shows else lib.movies
+    val genres = remember(all) {
+        listOf("Todos") + all.flatMap { (it as? Movie)?.genres ?: (it as Show).genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(120.dp),
-        contentPadding = PaddingValues(start = 64.dp, end = 64.dp, top = 22.dp, bottom = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        itemsIndexed(items, key = { _, it -> if (it is Movie) "m:" + it.path else "s:" + (it as Show).key }) { _, it ->
-            ItemPoster(vm, it)
+    fun state(it: Any): String = when (it) {
+        is Movie -> prog[it.path].let { p -> when { p?.watched == true -> "Vistas"; p?.inProgress == true -> "Empezadas"; else -> "Sin ver" } }
+        is Show -> {
+            val ps = it.episodes.map { e -> prog[e.path] }
+            when {
+                ps.isNotEmpty() && ps.all { p -> p?.watched == true } -> "Vistas"
+                ps.any { p -> p?.watched == true || p?.inProgress == true } -> "Empezadas"
+                else -> "Sin ver"
+            }
+        }
+        else -> "Sin ver"
+    }
+    val items = remember(all, prog, estado, genero, orden) {
+        all.filter { estado == "Todas" || state(it) == estado }
+            .filter { genero == "Todos" || genero in ((it as? Movie)?.genres ?: (it as Show).genres) }
+            .let { l ->
+                when (orden) {
+                    "Título" -> l.sortedBy { NameParser.naturalKey((it as? Movie)?.title ?: (it as Show).title) }
+                    "Año" -> l.sortedByDescending { (it as? Movie)?.year ?: (it as Show).year ?: 0 }
+                    "Valoración" -> l.sortedByDescending { (it as? Movie)?.rating ?: (it as Show).rating ?: 0.0 }
+                    else -> l.sortedByDescending { (it as? Movie)?.addedAt ?: (it as Show).addedAt }
+                }
+            }
+    }
+    Column {
+        Row(Modifier.padding(start = 56.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CycleChip("Estado", listOf("Todas", "Sin ver", "Empezadas", "Vistas"), estado) { estado = it }
+            CycleChip("Género", genres, genero) { genero = it }
+            CycleChip("Orden", listOf("Recientes", "Título", "Año", "Valoración"), orden) { orden = it }
+        }
+        if (items.isEmpty()) {
+            Text(
+                if (all.isEmpty()) (if (shows) "No hay series en el disco." else "No hay películas en la carpeta Películas.") else "Nada con estos filtros.",
+                color = TextDim, modifier = Modifier.padding(start = 64.dp, top = 24.dp),
+            )
+            return@Column
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(120.dp),
+            contentPadding = PaddingValues(start = 64.dp, end = 64.dp, top = 18.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            itemsIndexed(items, key = { _, it -> if (it is Movie) "m:" + it.path else "s:" + (it as Show).key }) { _, it ->
+                ItemPoster(vm, it)
+            }
         }
     }
 }
 
 @Composable
 private fun AlbumGrid(vm: AppViewModel) {
+    val ctx = LocalContext.current
     val lib by vm.library.collectAsState()
-    if (lib.photos.isEmpty()) {
-        Text(
-            "No hay fotos. Crea en el disco una carpeta llamada \"Álbum\" o \"Fotos\" con tus fotos y pulsa Actualizar biblioteca en Ajustes.",
-            color = TextDim, fontSize = 15.sp, modifier = Modifier.padding(start = 64.dp, top = 24.dp, end = 64.dp),
-        )
-        return
+    var tipo by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("Todo") }
+    var anio by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("Todos") }
+    fun yearOf(p: es.paco.cine.data.Photo) = if (p.addedAt > 0) java.time.Instant.ofEpochMilli(p.addedAt).atZone(java.time.ZoneId.systemDefault()).year.toString() else ""
+    val years = remember(lib) { listOf("Todos") + lib.photos.map { yearOf(it) }.filter { it.isNotBlank() }.distinct().sortedDescending() }
+    val shown = remember(lib, tipo, anio) {
+        lib.photos.filter { tipo == "Todo" || (tipo == "Vídeos") == it.isVideo }.filter { anio == "Todos" || yearOf(it) == anio }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(220.dp),
-        contentPadding = PaddingValues(start = 64.dp, end = 64.dp, top = 22.dp, bottom = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        itemsIndexed(lib.photos, key = { _, p -> p.path }) { i, p ->
-            FocusBox(onClick = { vm.navigate(Screen.PhotoView(i)) }, modifier = Modifier.height(124.dp)) {
-                Box(Modifier.fillMaxSize().background(Surface1)) {
-                    AsyncImage(SmbImage(p.path), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    // Cada carpeta es un grupo, con su nombre como título.
+    val groups = remember(shown) { shown.groupBy { it.path.substringBeforeLast('/') } }
+    Column {
+        Row(Modifier.padding(start = 56.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CycleChip("Mostrar", listOf("Todo", "Fotos", "Vídeos"), tipo) { tipo = it }
+            CycleChip("Año", years, anio) { anio = it }
+        }
+        if (shown.isEmpty()) {
+            Text(
+                if (lib.photos.isEmpty()) "No hay fotos ni vídeos. El Álbum lee la carpeta \"Recovery\" del disco; pulsa Actualizar biblioteca en Ajustes." else "Nada con estos filtros.",
+                color = TextDim, fontSize = 15.sp, modifier = Modifier.padding(start = 64.dp, top = 24.dp, end = 64.dp),
+            )
+            return@Column
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(220.dp),
+            contentPadding = PaddingValues(start = 64.dp, end = 64.dp, top = 18.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            groups.forEach { (folder, list) ->
+                item(key = "h:$folder", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text(NameParser.clean(folder.substringAfterLast('/')), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                }
+                itemsIndexed(list, key = { _, p -> p.path }) { _, p ->
+                    val i = lib.photos.indexOf(p)
+                    FocusBox(onClick = { if (p.isVideo) playAlbumVideo(ctx, p) else vm.navigate(Screen.PhotoView(i)) }, modifier = Modifier.height(124.dp)) {
+                        AlbumThumb(p)
+                    }
                 }
             }
         }

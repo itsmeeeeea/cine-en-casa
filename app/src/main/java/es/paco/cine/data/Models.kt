@@ -57,7 +57,7 @@ data class Show(
 }
 
 @Serializable
-data class Photo(val path: String, val addedAt: Long = 0)
+data class Photo(val path: String, val addedAt: Long = 0, val isVideo: Boolean = false)
 
 @Serializable
 data class Library(
@@ -99,6 +99,17 @@ data class ServerConfig(
     val cameras: List<String> = emptyList(),
     val audioDelayMs: Long = 0,
     val favChannels: List<String> = emptyList(),
+    val hiddenChannels: List<String> = emptyList(),
+    // Aspecto
+    val background: String = "telon",
+    val accent: String = "amarillo",
+    // Salvapantallas: "fotos", "camaras" o "ambas"; "no" lo desactiva
+    val screensaver: String = "fotos",
+    val screensaverMin: Int = 5,
+    // OpenSubtitles
+    val osUser: String = "",
+    val osPass: String = "",
+    val subLangs: List<String> = listOf("es", "en", "de", "fr"),
 )
 
 /** Something that can be played: a movie or an episode. */
@@ -111,6 +122,12 @@ data class Playable(
     /** Direct URL for live streams (TV, cameras). When set, path is only an id. */
     val url: String? = null,
     val referer: String? = null,
+    // Para buscar subtítulos
+    val tmdbId: Int? = null,
+    val parentTmdbId: Int? = null,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val year: Int? = null,
 )
 
 fun tmdbImage(path: String?, size: String): String? =

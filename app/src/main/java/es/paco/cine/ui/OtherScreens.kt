@@ -3,6 +3,8 @@ package es.paco.cine.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -117,7 +119,7 @@ fun SearchScreen(vm: AppViewModel) {
         val q = NameParser.normalize(query)
         if (q.isBlank()) emptyList() else index.filter { it.second.contains(q) }.map { it.first }.take(120)
     }
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(start = 48.dp, top = 32.dp, end = 48.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 32.dp, end = 48.dp)) {
         Text("Buscar", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Gap(10.dp)
         TvTextField("Título, actor, director o género", query, { query = it }, Modifier.width(600.dp).focusRequester(fieldFocus))
@@ -142,99 +144,210 @@ fun SearchScreen(vm: AppViewModel) {
 }
 
 @Composable
+private fun SettingRow(label: String, content: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = TextDim, fontSize = 15.sp, modifier = Modifier.width(170.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    }
+}
+
+@Composable
+private fun SettingsHeader(text: String) {
+    Text(text, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+}
+
+/**
+ * Ajustes. Arriba, lo que se cambia con una pulsación (aspecto, salvapantallas, biblioteca);
+ * abajo, lo que hay que escribir (cámaras, claves, disco, calendario), que se hace desde el móvil.
+ */
+@Composable
 fun SettingsScreen(vm: AppViewModel) {
     val cfg by vm.config.collectAsState()
     val lib by vm.library.collectAsState()
     val busy by vm.busy.collectAsState()
+    val tmdbOk by vm.tmdbOk.collectAsState()
     val first = remember { FocusRequester() }
     val phoneUrl = remember { vm.phoneServer.address() }
     DisposableEffect(Unit) {
         vm.phoneServer.start()
+        vm.checkTmdb()
         onDispose { vm.phoneServer.stop() }
     }
     LazyColumn(
-        Modifier.fillMaxSize().background(Color.Black),
+        Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 64.dp, top = 36.dp, end = 64.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { Text("Ajustes", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
         item {
-            Row(
-                Modifier.clip(RoundedCornerShape(12.dp)).background(Surface1).padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (phoneUrl != null) QrCode(phoneUrl, 130)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Cambiar los ajustes desde el móvil", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (phoneUrl != null) "Escanea el código con la cámara del móvil (conectado a la misma wifi) o abre $phoneUrl. Ahí puedes escribir la ciudad, el calendario, las cámaras, el disco y la clave de TMDB. Funciona mientras esta pantalla esté abierta."
-                        else "Conecta el Fire Stick a la wifi para poder configurarlo desde el móvil.",
-                        color = TextDim, fontSize = 14.sp,
-                    )
+            SettingRow("Biblioteca") {
+                Pill(if (busy) "Actualizando…" else "Actualizar biblioteca", onClick = { vm.rescan() }, focusRequester = first)
+                Text("${lib.movies.size} películas · ${lib.shows.size} series · ${lib.photos.size} en el Álbum", color = TextDim, fontSize = 14.sp, modifier = Modifier.align(Alignment.CenterVertically))
+            }
+        }
+        item { SettingsHeader("Aspecto") }
+        item {
+            SettingRow("Fondo") {
+                Look.backgrounds.forEach { (k, v) -> Pill(v.first, selected = cfg.background == k, onClick = { vm.update { it.copy(background = k) } }) }
+            }
+        }
+        item {
+            SettingRow("Color de acento") {
+                Look.accents.forEach { (k, v) ->
+                    Pill(v.first, selected = cfg.accent == k, onClick = { vm.update { it.copy(accent = k) } },
+                        leading = { Box(Modifier.size(14.dp).clip(CircleShape).background(v.second)) })
+                }
+            }
+        }
+        item { SettingsHeader("Salvapantallas") }
+        item {
+            SettingRow("Mostrar") {
+                listOf("fotos" to "Fotos", "camaras" to "Cámaras", "ambas" to "Ambas", "no" to "Desactivado").forEach { (k, l) ->
+                    Pill(l, selected = cfg.screensaver == k, onClick = { vm.update { it.copy(screensaver = k) } })
                 }
             }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Disco: " + if (cfg.host.isBlank()) "no encontrado" else cfg.host, color = Color(0xFFDDDDDD), fontSize = 15.sp)
-                Text("Biblioteca: ${lib.movies.size} películas, ${lib.shows.size} series, ${lib.photos.size} fotos", color = Color(0xFFDDDDDD), fontSize = 15.sp)
-                Text("Ciudad: " + cfg.city.ifBlank { "automática" }, color = Color(0xFFDDDDDD), fontSize = 15.sp)
-                Text("Calendario: " + if (cfg.icalUrl.isBlank()) "sin configurar" else "configurado", color = Color(0xFFDDDDDD), fontSize = 15.sp)
-                Text("Carátulas (TMDB): " + if (vm.repo.tmdbKey.isBlank()) "falta la clave" else "activadas", color = Color(0xFFDDDDDD), fontSize = 15.sp)
+            SettingRow("Se activa a los") {
+                listOf(2, 5, 10, 15, 30).forEach { m ->
+                    Pill("$m min", selected = cfg.screensaverMin == m, onClick = { vm.update { it.copy(screensaverMin = m) } })
+                }
             }
         }
+        item { SettingsHeader("Subtítulos") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pill(if (busy) "Actualizando…" else "Actualizar biblioteca", onClick = { vm.rescan() }, modifier = Modifier.focusRequester(first))
-                Pill("Buscar el disco otra vez", onClick = { vm.saveSettings(cfg.copy(host = "", shares = emptyList()), true) })
+            SettingRow("Idiomas") {
+                listOf("es" to "Español (España)", "en" to "Inglés", "de" to "Alemán", "fr" to "Francés").forEach { (k, l) ->
+                    val on = k in cfg.subLangs
+                    Pill((if (on) "✓ " else "") + l, selected = on, onClick = {
+                        vm.update { c -> c.copy(subLangs = if (on) c.subLangs - k else (c.subLangs + k).distinct()) }
+                    })
+                }
             }
         }
         if (cfg.availableShares.isNotEmpty()) {
-            item { Text("Carpetas del disco que lee la app (pulsa para activar o quitar):", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingRow("Carpetas del disco") {
                     cfg.availableShares.forEach { sh -> Pill((if (sh in cfg.shares) "✓ " else "") + sh, selected = sh in cfg.shares, onClick = { vm.toggleShare(sh) }) }
                 }
             }
         }
-        item { Text("Versión ${BuildConfig.VERSION_NAME}  ·  Datos de películas: TMDB  ·  Tiempo: Open-Meteo  ·  Avisos: AEMET", color = Color(0xFF777780), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
+        if (cfg.hiddenChannels.isNotEmpty()) {
+            item {
+                SettingRow("Canales ocultos") {
+                    cfg.hiddenChannels.take(6).forEach { n -> Pill("$n  ✕", onClick = { vm.unhideChannel(n) }) }
+                }
+            }
+        }
+        item { SettingsHeader("Ajustes que se escriben (desde el móvil)") }
+        item {
+            Row(
+                Modifier.clip(RoundedCornerShape(12.dp)).background(PillBg).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (phoneUrl != null) QrCode(phoneUrl, 130)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (phoneUrl != null) "Escanea el código con el móvil (misma wifi) o abre $phoneUrl mientras esta pantalla esté abierta."
+                        else "Conecta el Fire Stick a la wifi para poder configurarlo desde el móvil.",
+                        color = Color.White, fontSize = 15.sp,
+                    )
+                    val line = Color(0xFFDDDDDD)
+                    Text("Cámaras: " + if (cfg.cameras.isEmpty()) "ninguna" else "${cfg.cameras.size}", color = line, fontSize = 14.sp)
+                    Text(
+                        "Carátulas (TMDB): " + when {
+                            vm.repo.tmdbKey.isBlank() -> "falta la clave"
+                            tmdbOk == true -> "clave correcta"
+                            tmdbOk == false -> "la clave no funciona"
+                            else -> "comprobando…"
+                        }, color = line, fontSize = 14.sp,
+                    )
+                    Text("Subtítulos (OpenSubtitles): " + if (cfg.osUser.isBlank()) "sin usuario (se usará sin cuenta, menos descargas)" else cfg.osUser, color = line, fontSize = 14.sp)
+                    Text("Disco: " + cfg.host.ifBlank { "no encontrado" }, color = line, fontSize = 14.sp)
+                    Text("Calendario: " + if (cfg.icalUrl.isBlank()) "sin configurar" else "configurado", color = line, fontSize = 14.sp)
+                    Text("Ciudad: " + cfg.city.ifBlank { "automática" }, color = line, fontSize = 14.sp)
+                }
+            }
+        }
+        item { Pill("Buscar el disco otra vez", onClick = { vm.saveSettings(cfg.copy(host = "", shares = emptyList()), true) }) }
+        item { Text("Versión ${BuildConfig.VERSION_NAME}  ·  Datos de películas: TMDB  ·  Subtítulos: OpenSubtitles  ·  Tiempo: Open-Meteo  ·  Avisos: AEMET", color = Color(0xFF8A8A92), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp)) }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
+/**
+ * Corregir el nombre de una película o serie: se escribe el título (con el teclado del
+ * Fire Stick o desde el móvil con el QR), se elige una ficha de TMDB o se guarda el
+ * nombre tal cual aunque no haya ficha.
+ */
 @Composable
 fun FixMatchScreen(vm: AppViewModel, isShow: Boolean, id: String, initialQuery: String) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(initialQuery) }
+    var year by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Tmdb.SearchResult>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
+    val phoneUrl = remember { vm.phoneServer.address() }
+    val phoneFix by vm.phoneFix.collectAsState()
     fun search() {
+        if (query.isBlank()) return
         searching = true
         scope.launch {
-            results = vm.searchTmdb(query, isShow)
+            results = vm.searchTmdb(query, isShow).let { r ->
+                val y = year.toIntOrNull()
+                if (y != null) r.sortedBy { if (it.year == y) 0 else 1 } else r
+            }
             searching = false
         }
+    }
+    DisposableEffect(Unit) {
+        vm.phoneServer.fixTarget = initialQuery
+        vm.phoneServer.start()
+        onDispose { vm.phoneServer.fixTarget = null; vm.phoneServer.stop() }
+    }
+    // Título enviado desde el móvil.
+    LaunchedEffect(phoneFix) {
+        val f = phoneFix ?: return@LaunchedEffect
+        query = f.first
+        year = f.second?.toString().orEmpty()
+        vm.consumePhoneFix()
+        search()
     }
     LaunchedEffect(Unit) {
         search()
         runCatching { fieldFocus.requestFocus() }
     }
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(start = 48.dp, top = 32.dp, end = 48.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 32.dp, end = 48.dp)) {
         Text(if (isShow) "Corregir serie" else "Corregir película", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Gap(10.dp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TvTextField("Título a buscar", query, { query = it }, Modifier.width(520.dp).focusRequester(fieldFocus), onDone = { search() })
-            Gap(12.dp)
-            TvButton("Buscar", { search() }, primary = true)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvTextField("Título correcto", query, { query = it }, Modifier.width(460.dp).focusRequester(fieldFocus), onDone = { search() })
+                TvTextField("Año (opcional)", year, { year = it.filter(Char::isDigit).take(4) }, Modifier.width(200.dp), onDone = { search() })
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Pill("Buscar ficha", onClick = { search() })
+                    Pill("Guardar este nombre", onClick = { if (query.isNotBlank()) vm.renameManually(isShow, id, query.trim(), year.toIntOrNull()) })
+                }
+            }
+            if (phoneUrl != null) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(PillBg).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    QrCode(phoneUrl, 110)
+                    Text("¿Sin teclado a mano?\nEscanea y escribe\nel nombre en el móvil.", color = TextDim, fontSize = 14.sp)
+                }
+            }
         }
         Gap(12.dp)
         if (searching) Text("Buscando…", color = TextDim)
-        else if (results.isEmpty()) Text("Sin resultados. Prueba con otro título.", color = TextDim)
+        else if (results.isEmpty()) Text("Sin fichas. Puedes pulsar \"Guardar este nombre\" para dejarlo así.", color = TextDim)
+        else Text("Elige la ficha correcta:", color = TextDim)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
             items(results, key = { it.id }) { r ->
                 FocusBox(onClick = { vm.rematch(isShow, id, r.id) }, focusedScale = 1.02f, modifier = Modifier.fillMaxWidth(0.8f)) { f ->
-                    Row(Modifier.fillMaxWidth().background(if (f) Color(0x55FFFFFF) else Color(0x22FFFFFF)).padding(8.dp)) {
+                    Row(Modifier.fillMaxWidth().background(if (f) Color(0x55FFFFFF) else PillBg).padding(8.dp)) {
                         Box(Modifier.width(60.dp).height(90.dp).background(Surface1, RoundedCornerShape(4.dp))) {
                             if (r.poster != null) AsyncImage(tmdbImage(r.poster, "w185"), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         }
