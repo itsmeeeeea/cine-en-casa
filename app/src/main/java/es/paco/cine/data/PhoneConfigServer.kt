@@ -94,12 +94,12 @@ class PhoneConfigServer(
 
     private fun page(c: ServerConfig, saved: Boolean): String = """
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cine en casa · Ajustes</title>
+<title>KITTV · Ajustes</title>
 <style>body{font-family:system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:20px;max-width:560px}
 label{display:block;margin:16px 0 4px;color:#bbb;font-size:14px}input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:8px;border:1px solid #444;background:#111;color:#fff}
 button{margin-top:20px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#e50914;color:#fff}
 .ok{background:#1b5e20;padding:10px;border-radius:8px}small{color:#888}</style></head><body>
-<h2>Cine en casa · Ajustes</h2>
+<h2>KITTV · Ajustes</h2>
 ${if (saved) "<p class=ok>Guardado. Ya puedes volver a la tele.</p>" else ""}
 <form method="post">
 ${fixSection()}
