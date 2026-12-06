@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val tmdbKey: String = System.getenv("TMDB_KEY") ?: (project.findProperty("tmdbKey") as String? ?: "")
+val tmdbKey: String = System.getenv("TMDB_KEY")?.takeIf { it.isNotBlank() } ?: (project.findProperty("tmdbKey") as String? ?: "")
 val buildNumber: Int = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
 android {
