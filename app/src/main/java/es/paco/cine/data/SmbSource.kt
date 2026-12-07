@@ -54,16 +54,68 @@ class SmbSource(private val config: ServerConfig) {
         }
     }
 
-    /** Recursively collects video and subtitle files in every configured share. */
+    /** Subcarpetas de una carpeta del disco ("" = las carpetas compartidas). */
+    fun listDirs(path: String): List<String> {
+        if (path.isBlank()) return config.availableShares.ifEmpty { config.shares }
+        return SmbFile("smb://${config.host}/${path.trimEnd('/')}/", context).listFiles()
+            .filter { runCatching { it.isDirectory }.getOrDefault(false) }
+            .map { it.name.trimEnd('/') }
+            .filter { !it.startsWith(".") && !it.startsWith("$") && !it.equals("System Volume Information", true) }
+            .sortedBy { NameParser.normalize(it) }
+    }
+
+    /** Carpetas de cada sección: las elegidas en Ajustes o, si no, las que se llaman así en el disco. */
+    fun sectionDirs(): Map<String, List<String>> {
+        val auto by lazy {
+            val found = mutableMapOf<String, MutableList<String>>()
+            for (share in config.shares) {
+                val tops = runCatching { listDirs(share) }.getOrDefault(emptyList())
+                for (t in tops) {
+                    val n = NameParser.normalize(t)
+                    val role = when {
+                        n in setOf("peliculas", "pelis", "movies", "cine") -> "movies"
+                        n in setOf("series", "series tv") -> "series"
+                        n == "recovery" -> "album"
+                        else -> null
+                    } ?: continue
+                    found.getOrPut(role) { mutableListOf() } += "$share/$t"
+                }
+            }
+            found
+        }
+        return mapOf(
+            "movies" to config.movieDirs.ifEmpty { auto["movies"].orEmpty() },
+            "series" to config.seriesDirs.ifEmpty { auto["series"].orEmpty() },
+            "album" to config.albumDirs.ifEmpty { auto["album"].orEmpty() },
+        )
+    }
+
+    /**
+     * Lee solo las carpetas de Películas, Series y Álbum (mucho más rápido que todo el disco).
+     * A cada archivo se le pone delante el nombre "oficial" de su sección para que el resto
+     * de la app lo clasifique igual que antes. Si no hay ninguna, se lee el disco entero.
+     */
     fun scan(onProgress: (String) -> Unit): List<FoundFile> {
         val out = mutableListOf<FoundFile>()
-        for (share in config.shares) {
-            walk(SmbFile("smb://${config.host}/$share/", context), listOf(share), 0, out, onProgress)
+        val dirs = sectionDirs()
+        if (dirs.values.all { it.isEmpty() }) {
+            for (share in config.shares) {
+                walk(SmbFile("smb://${config.host}/$share/", context), listOf(share), 0, out, onProgress, dropFirst = 1)
+            }
+            return out
+        }
+        val canonical = mapOf("movies" to "Películas", "series" to "Series", "album" to "Recovery")
+        for ((role, list) in dirs) for (dir in list.distinct()) {
+            val segs = dir.trim('/').split('/')
+            val before = out.size
+            walk(SmbFile("smb://${config.host}/${segs.joinToString("/")}/", context), segs, 0, out, onProgress, dropFirst = segs.size)
+            // Ruta real intacta; "segments" empieza por la sección.
+            for (i in before until out.size) out[i] = out[i].copy(segments = listOf(canonical.getValue(role)) + out[i].segments)
         }
         return out
     }
 
-    private fun walk(dir: SmbFile, segs: List<String>, depth: Int, out: MutableList<FoundFile>, onProgress: (String) -> Unit) {
+    private fun walk(dir: SmbFile, segs: List<String>, depth: Int, out: MutableList<FoundFile>, onProgress: (String) -> Unit, dropFirst: Int) {
         if (depth > 8) return
         onProgress(segs.joinToString("/"))
         val children = try { dir.listFiles() } catch (e: Exception) { return }
@@ -72,11 +124,11 @@ class SmbSource(private val config: ServerConfig) {
             if (name.startsWith(".") || name.startsWith("$") || name.equals("System Volume Information", true)) continue
             try {
                 if (f.isDirectory) {
-                    walk(f, segs + name, depth + 1, out, onProgress)
+                    walk(f, segs + name, depth + 1, out, onProgress, dropFirst)
                 } else if (NameParser.isVideo(name) || NameParser.isSub(name) || NameParser.isImage(name)) {
                     out += FoundFile(
                         path = (segs + name).joinToString("/"),
-                        segments = segs.drop(1) + name,
+                        segments = segs.drop(dropFirst) + name,
                         size = runCatching { f.length() }.getOrDefault(0),
                         modified = runCatching { f.lastModified() }.getOrDefault(0),
                     )

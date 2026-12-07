@@ -168,6 +168,8 @@ fun SettingsScreen(vm: AppViewModel) {
     val tmdbOk by vm.tmdbOk.collectAsState()
     val first = remember { FocusRequester() }
     val phoneUrl = remember { vm.phoneServer.address() }
+    var sections by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    LaunchedEffect(cfg.host, cfg.shares, cfg.movieDirs, cfg.seriesDirs, cfg.albumDirs) { sections = vm.sectionDirs() }
     DisposableEffect(Unit) {
         vm.phoneServer.start()
         vm.checkTmdb()
@@ -222,6 +224,21 @@ fun SettingsScreen(vm: AppViewModel) {
                     Pill((if (on) "✓ " else "") + l, selected = on, onClick = {
                         vm.update { c -> c.copy(subLangs = if (on) c.subLangs - k else (c.subLangs + k).distinct()) }
                     })
+                }
+            }
+        }
+        if (cfg.host.isNotBlank()) {
+            item { SettingsHeader("Carpetas de la biblioteca") }
+            item { Text("Solo se leen estas carpetas al actualizar la biblioteca.", color = TextDim, fontSize = 14.sp) }
+            items(listOf("movies" to "Películas", "series" to "Series", "album" to "Álbum"), key = { "dir:" + it.first }) { (role, label) ->
+                val chosen = when (role) { "movies" -> cfg.movieDirs; "series" -> cfg.seriesDirs; else -> cfg.albumDirs }
+                val shown = chosen.ifEmpty { sections[role].orEmpty() }
+                SettingRow(label) {
+                    Pill("Cambiar", onClick = { vm.navigate(Screen.FolderPick(role)) })
+                    Text(
+                        (if (shown.isEmpty()) "ninguna" else shown.joinToString(", ")) + if (chosen.isEmpty()) "  (automática)" else "",
+                        color = Color.White, fontSize = 15.sp,
+                    )
                 }
             }
         }
@@ -365,4 +382,48 @@ fun FixMatchScreen(vm: AppViewModel, isShow: Boolean, id: String, initialQuery: 
             }
         }
     }
+}
+
+
+/**
+ * Elegir la carpeta del disco de una sección. OK entra en una carpeta; "Usar esta carpeta"
+ * la guarda; Atrás sale sin cambiar nada.
+ */
+@Composable
+fun FolderPickScreen(vm: AppViewModel, role: String) {
+    val label = when (role) { "movies" -> "Películas"; "series" -> "Series"; else -> "Álbum" }
+    var path by remember { mutableStateOf("") }
+    var dirs by remember { mutableStateOf<List<String>?>(null) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(path) {
+        dirs = null
+        dirs = vm.listDirs(path)
+    }
+    Column(Modifier.fillMaxSize().padding(start = 64.dp, top = 36.dp, end = 64.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Carpeta de $label", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text(if (path.isBlank()) "Disco" else "Disco / " + path.replace("/", " / "), color = TextDim, fontSize = 16.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (path.isNotBlank()) {
+                Pill("✓ Usar esta carpeta", onClick = { vm.setSectionDir(role, path); vm.back() }, focusRequester = first)
+                Pill("↑ Subir", onClick = { path = path.substringBeforeLast('/', "") })
+            }
+            Pill("Automática", onClick = { vm.setSectionDir(role, null); vm.back() }, focusRequester = if (path.isBlank()) first else null)
+        }
+        val list = dirs
+        when {
+            list == null -> Text("Leyendo…", color = TextDim, fontSize = 15.sp)
+            list.isEmpty() -> Text("No hay subcarpetas.", color = TextDim, fontSize = 15.sp)
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(260.dp),
+                contentPadding = PaddingValues(bottom = 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(list, key = { it }) { d ->
+                    Pill("📁  " + NameParser.printable(d), onClick = { path = if (path.isBlank()) d else "$path/$d" })
+                }
+            }
+        }
+    }
+    LaunchedEffect(path, dirs != null) { runCatching { first.requestFocus() } }
 }

@@ -23,6 +23,8 @@ sealed interface Screen {
     data class ShowDetail(val key: String) : Screen
     data object Search : Screen
     data object Settings : Screen
+    /** Elegir la carpeta del disco de una sección: "movies", "series" o "album". */
+    data class FolderPick(val role: String) : Screen
     data class FixMatch(val isShow: Boolean, val id: String, val query: String) : Screen
 }
 
@@ -318,6 +320,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         phoneServer.stop()
         super.onCleared()
+    }
+
+    /** Subcarpetas de una carpeta del disco ("" = carpetas compartidas). */
+    suspend fun listDirs(path: String): List<String> = withContext(Dispatchers.IO) {
+        runCatching { es.paco.cine.data.SmbSource(config.value).listDirs(path) }.getOrDefault(emptyList())
+    }
+
+    /** Carpetas que lee cada sección (las elegidas o las encontradas solas). */
+    suspend fun sectionDirs(): Map<String, List<String>> = withContext(Dispatchers.IO) {
+        if (config.value.host.isBlank()) emptyMap()
+        else runCatching { es.paco.cine.data.SmbSource(config.value).sectionDirs() }.getOrDefault(emptyMap())
+    }
+
+    /** Fija la carpeta de una sección (null = automática) y vuelve a leer la biblioteca. */
+    fun setSectionDir(role: String, dir: String?) {
+        val l = listOfNotNull(dir)
+        update {
+            when (role) {
+                "movies" -> it.copy(movieDirs = l)
+                "series" -> it.copy(seriesDirs = l)
+                else -> it.copy(albumDirs = l)
+            }
+        }
+        rescan()
     }
 
     fun toggleShare(share: String) {

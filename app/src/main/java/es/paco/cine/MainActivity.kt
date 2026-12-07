@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import es.paco.cine.ui.AppViewModel
 import es.paco.cine.ui.CineTheme
 import es.paco.cine.ui.FixMatchScreen
+import es.paco.cine.ui.FolderPickScreen
 import es.paco.cine.ui.HomeScreen
 import es.paco.cine.ui.MovieDetailScreen
 import es.paco.cine.ui.Screen
@@ -118,6 +119,7 @@ class MainActivity : ComponentActivity() {
                         is Screen.PhotoView -> es.paco.cine.ui.PhotoViewer(vm, s.index)
                         Screen.Settings -> SettingsScreen(vm)
                         is Screen.FixMatch -> FixMatchScreen(vm, s.isShow, s.id, s.query)
+                        is Screen.FolderPick -> FolderPickScreen(vm, s.role)
                     }
                     if (saverOn) {
                         es.paco.cine.ui.Screensaver(vm, cfg.screensaver) { cams, dur -> launchCams(cams, dur) }
