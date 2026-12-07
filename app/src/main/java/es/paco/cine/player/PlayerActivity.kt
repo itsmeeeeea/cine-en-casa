@@ -126,6 +126,8 @@ class PlayerActivity : ComponentActivity() {
     private var saver = -1L
     private val saverHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pendingSeek = 0L
+    /** El usuario ha elegido subtítulos a mano (o "Sin subtítulos"): no tocar su elección. */
+    private var subChosenByUser = false
     private var lastSaved = 0L
     private val prefs by lazy { getSharedPreferences("player", MODE_PRIVATE) }
 
@@ -190,6 +192,7 @@ class PlayerActivity : ComponentActivity() {
                 "--audio-time-stretch",
                 "--network-caching=3000",
                 "--audio-language=spa,es,esp",
+                "--sub-language=spa,es,esp",
                 "--freetype-rel-fontsize=$size",
                 "--freetype-color=16777215",
                 "--freetype-background-opacity=0",
@@ -231,6 +234,7 @@ class PlayerActivity : ComponentActivity() {
         timeMs = 0
         lengthMs = 0
         pendingSeek = startAt
+        subChosenByUser = false
         val media = Media(vlc, Uri.parse(item.url ?: smbUrl(cfg, item.path)))
         media.setHWDecoderEnabled(true, false)
         media.addOption(if (live) ":network-caching=1500" else ":network-caching=3000")
@@ -256,6 +260,23 @@ class PlayerActivity : ComponentActivity() {
         p.play()
         // Si el vídeo no trae subtítulos, se baja el español (España) solo.
         if (!live && item.subtitles.isEmpty() && "es" in cfg.subLangs) fetchSubtitle(item, "es", announce = false)
+    }
+
+    /**
+     * Subtítulos activados por defecto: si no hay ninguno puesto y el usuario no ha elegido,
+     * pone el español (no "forzado") si lo hay; si no, el primero disponible.
+     */
+    private fun autoSelectSubtitle() {
+        val p = player ?: return
+        if (live || subChosenByUser || p.spuTrack >= 0) return
+        val tracks = (p.spuTracks ?: return).filter { it.id >= 0 }
+        if (tracks.isEmpty()) return
+        val spanish = Regex("(?i)span|españ|espan|castell|\\bspa\\b|\\bes\\b|\\besp\\b")
+        val forced = Regex("(?i)forz|forced")
+        val pick = tracks.firstOrNull { spanish.containsMatchIn(it.name) && !forced.containsMatchIn(it.name) }
+            ?: tracks.firstOrNull { !forced.containsMatchIn(it.name) }
+            ?: tracks.first()
+        p.spuTrack = pick.id
     }
 
     /** Busca y añade un subtítulo de OpenSubtitles en segundo plano. */
@@ -290,7 +311,9 @@ class PlayerActivity : ComponentActivity() {
                     pendingSeek = 0
                 }
                 p.setAudioDelay(audioDelayMs * 1000)
+                autoSelectSubtitle()
             }
+            MediaPlayer.Event.ESAdded -> if (ev.esChangedType == IMedia.Track.Type.Text) autoSelectSubtitle()
             MediaPlayer.Event.Paused -> { playing = false; saveProgress(force = true) }
             MediaPlayer.Event.Buffering -> buffering = ev.buffering < 100f
             MediaPlayer.Event.LengthChanged -> lengthMs = ev.lengthChanged
@@ -645,7 +668,7 @@ class PlayerActivity : ComponentActivity() {
             }.ifEmpty { listOf<Pair<String, () -> Unit>>("Una sola pista de audio" to { menu = null }) }
             else -> (p?.spuTracks ?: emptyArray()).map { t ->
                 val name = if (t.id < 0) "Sin subtítulos" else t.name
-                (name + if (t.id == p?.spuTrack) "  ✓" else "") to { p?.spuTrack = t.id; menu = null }
+                (name + if (t.id == p?.spuTrack) "  ✓" else "") to { subChosenByUser = true; p?.spuTrack = t.id; menu = null }
             }.ifEmpty { listOf<Pair<String, () -> Unit>>("Este vídeo no tiene subtítulos" to { menu = null }) } +
                 (if (live) emptyList() else repo.config.value.subLangs.map { lang ->
                     "Buscar en ${es.paco.cine.data.Subtitles.names[lang] ?: lang}" to {
