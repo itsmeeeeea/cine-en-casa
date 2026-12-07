@@ -139,6 +139,8 @@ data class Playable(
     val year: Int? = null,
     /** Vídeo casero del Álbum (móvil): puede venir girado. */
     val homeVideo: Boolean = false,
+    /** Logo de la emisora (radio). */
+    val logo: String? = null,
 )
 
 fun tmdbImage(path: String?, size: String): String? =

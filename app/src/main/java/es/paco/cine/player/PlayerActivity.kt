@@ -10,6 +10,8 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -502,6 +504,11 @@ class PlayerActivity : ComponentActivity() {
     // ---------------- UI ----------------
 
     @Composable
+    private fun RadioVisual(item: Playable) {
+        RadioScreen(item, repo.config.value)
+    }
+
+    @Composable
     private fun Overlay() {
         val item = items[index]
         val playFocus = remember { FocusRequester() }
@@ -517,6 +524,7 @@ class PlayerActivity : ComponentActivity() {
         }
 
         Box(Modifier.fillMaxSize()) {
+            if (item.path.startsWith("radio:")) RadioVisual(item)
             if (buffering && error == null) {
                 Text("Cargando…", color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(14.dp))
             }
@@ -741,6 +749,75 @@ fun IconCircle(icon: PlayerIcon, label: String, onClick: () -> Unit, modifier: M
                     PlayerIcon.Next -> { tri(0f, w * 0.75f, true); drawRect(fg, Offset(w * 0.78f, 0f), Size(w * 0.18f, h)) }
                     PlayerIcon.Previous -> { drawRect(fg, Offset(w * 0.04f, 0f), Size(w * 0.18f, h)); tri(w * 0.25f, w, false) }
                 }
+            }
+        }
+    }
+}
+
+
+/**
+ * Pantalla mientras suena una radio: logo de la emisora, hora y tiempo juntos.
+ * Cada 20 s se desvanecen y reaparecen en otro sitio (sin moverse por la pantalla),
+ * así no se queda marcada la tele.
+ */
+@androidx.compose.runtime.Composable
+private fun RadioScreen(item: Playable, cfg: es.paco.cine.data.ServerConfig) {
+    var visible by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var pos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0.5f to 0.5f) }
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(java.time.LocalTime.now()) }
+    var weather by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<es.paco.cine.data.Weather?>(null) }
+    androidx.compose.runtime.LaunchedEffect(cfg.lat, cfg.lon) {
+        val lat = cfg.lat; val lon = cfg.lon
+        if (lat != null && lon != null) {
+            while (true) {
+                weather = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { es.paco.cine.data.WeatherService.get(lat, lon) }.getOrNull()
+                } ?: weather
+                kotlinx.coroutines.delay(15 * 60_000L)
+            }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) { now = java.time.LocalTime.now(); kotlinx.coroutines.delay(10_000) }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val rnd = java.util.Random()
+        while (true) {
+            pos = (0.12f + rnd.nextFloat() * 0.76f) to (0.15f + rnd.nextFloat() * 0.7f)
+            visible = true
+            kotlinx.coroutines.delay(20_000)
+            visible = false
+            kotlinx.coroutines.delay(1_800) // fundido de salida + un momento en negro
+        }
+    }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(
+        if (visible) 1f else 0f, androidx.compose.animation.core.tween(1_500), label = "radio",
+    )
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val w = maxWidth; val h = maxHeight
+        Column(
+            Modifier
+                .offset(x = w * pos.first - 160.dp, y = h * pos.second - 120.dp)
+                .width(320.dp)
+                .graphicsLayer { this.alpha = alpha },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (item.logo != null) {
+                coil.compose.AsyncImage(
+                    item.logo, null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.size(140.dp).clip(RoundedCornerShape(16.dp)),
+                )
+            }
+            Text(item.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")), color = Color.White, fontSize = 20.sp)
+                weather?.let { wt ->
+                    es.paco.cine.ui.WeatherIcon(wt.code)
+                    Text("${wt.temp} °C", color = Color.White, fontSize = 20.sp)
+                }
+                if (cfg.city.isNotBlank()) Text(cfg.city, color = Color(0xFFAAAAAA), fontSize = 16.sp, maxLines = 1)
             }
         }
     }

@@ -310,7 +310,7 @@ fun RadioContent(vm: AppViewModel) {
         Column(Modifier.weight(1f)) {
             if (radios.isEmpty()) Text("Cargando emisoras…", color = TextDim, modifier = Modifier.padding(top = 12.dp))
             ChannelGrid(shown, padding = PaddingValues(top = 4.dp, bottom = 40.dp, end = 8.dp)) { i ->
-                val playlist = shown.map { Playable("radio:" + it.name, it.name, "Radio · " + it.group, emptyList(), url = it.url, referer = it.referer) }
+                val playlist = shown.map { Playable("radio:" + it.name, it.name, "Radio · " + it.group, emptyList(), url = it.url, referer = it.referer, logo = it.logo) }
                 PlayerActivity.startLive(ctx, playlist, i)
             }
         }
