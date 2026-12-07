@@ -73,7 +73,7 @@ fun Pill(
                 .height(38.dp)
                 .background(if (focused) Color(0x59FFFFFF) else ChipBg, RoundedCornerShape(50))
                 .border(
-                    1.dp,
+                    0.75.dp,
                     when { focused -> Celeste; selected -> Color.White; else -> Color.Transparent },
                     RoundedCornerShape(50),
                 )
@@ -125,7 +125,7 @@ fun GroupTab(
                 .height(if (small) 34.dp else 38.dp)
                 .background(if (f) Color(0x26FFFFFF) else Color.Transparent, RoundedCornerShape(50))
                 .border(
-                    1.dp,
+                    0.75.dp,
                     when { f -> Celeste; selected -> Color.White; else -> Color.Transparent },
                     RoundedCornerShape(50),
                 )

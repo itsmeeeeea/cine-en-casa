@@ -52,10 +52,10 @@ val TextDim = Color(0xFFC4C4CC)
 /** Aspecto elegido en Ajustes: color de acento y fondo. */
 object Look {
     val accents = linkedMapOf(
-        "amarillo" to ("Amarillo huevo" to Color(0xFFF6C344)),
+        "amarillo" to ("Amarillo" to Color(0xFFF6C344)),
         "rojo" to ("Rojo" to Color(0xFFE0393E)),
-        "blanco" to ("Blanco agrisado" to Color(0xFFD6D6D2)),
-        "azul" to ("Azul grisáceo" to Color(0xFF8AA4BC)),
+        "blanco" to ("Blanco" to Color(0xFFD6D6D2)),
+        "azul" to ("Azul" to Color(0xFF8AA4BC)),
         "rosa" to ("Rosa" to Color(0xFFFF0DC7)),
     )
     val backgrounds = linkedMapOf(
@@ -133,7 +133,7 @@ fun FocusBox(
                 if (it.isFocused) onFocused()
             }
             .clip(shape)
-            .then(if (focused && focusBorder) Modifier.border(3.dp, Celeste, shape) else Modifier)
+            .then(if (focused && focusBorder) Modifier.border(2.dp, Celeste, shape) else Modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
