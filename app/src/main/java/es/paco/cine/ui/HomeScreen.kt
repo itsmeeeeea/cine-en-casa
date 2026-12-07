@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -455,21 +457,34 @@ private fun AlbumGrid(vm: AppViewModel) {
     }
     // Cada carpeta es un grupo, con su nombre como título.
     val groups = remember(shown) { shown.groupBy { it.path.substringBeforeLast('/') } }
-    Column {
-        Row(Modifier.padding(start = 56.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CycleChip("Mostrar", listOf("Todo", "Fotos", "Vídeos"), tipo) { tipo = it }
-            CycleChip("Año", years, anio) { anio = it }
+    // Izquierda: qué mostrar y años, como en Directo (una pulsación filtra). Derecha: cuadrícula.
+    Row(Modifier.fillMaxSize().padding(start = 56.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.width(150.dp).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp),
+        ) {
+            items(listOf("Todo", "Vídeos", "Fotos"), key = { "t:$it" }) { t ->
+                GroupTab(t, selected = t == tipo, onClick = { tipo = t }, small = true)
+            }
+            item("anio-h") {
+                Text("Año", color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 2.dp))
+            }
+            items(years, key = { "y:$it" }) { y ->
+                GroupTab(y, selected = y == anio, onClick = { anio = y }, small = true)
+            }
         }
         if (shown.isEmpty()) {
             Text(
                 if (lib.photos.isEmpty()) "No hay fotos ni vídeos. El Álbum lee la carpeta \"Recovery\" del disco; pulsa Actualizar biblioteca en Ajustes." else "Nada con estos filtros.",
-                color = TextDim, fontSize = 15.sp, modifier = Modifier.padding(start = 64.dp, top = 24.dp, end = 64.dp),
+                color = TextDim, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(top = 12.dp, end = 64.dp),
             )
-            return@Column
+            return@Row
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(220.dp),
-            contentPadding = PaddingValues(start = 64.dp, end = 64.dp, top = 18.dp, bottom = 48.dp),
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(end = 56.dp, top = 6.dp, bottom = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
