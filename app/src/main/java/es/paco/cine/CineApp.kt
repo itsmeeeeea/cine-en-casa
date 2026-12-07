@@ -17,6 +17,8 @@ class CineApp : Application(), ImageLoaderFactory {
             .components {
                 add(es.paco.cine.data.SmbImageKeyer())
                 add(es.paco.cine.data.SmbFetcher.Factory(this@CineApp))
+                add(es.paco.cine.data.VideoThumbKeyer())
+                add(es.paco.cine.data.VideoThumbFetcher.Factory(this@CineApp))
             }
             .build()
 }

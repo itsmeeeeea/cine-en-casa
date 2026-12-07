@@ -2,6 +2,8 @@ package es.paco.cine.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
@@ -52,7 +54,11 @@ fun playAlbumVideo(ctx: Context, p: Photo) {
 @Composable
 fun AlbumThumb(p: Photo) {
     Box(Modifier.fillMaxSize().background(Surface1), contentAlignment = Alignment.Center) {
-        if (p.isVideo) Text("▶", color = Color.White, fontSize = 34.sp)
-        else AsyncImage(SmbImage(p.path), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (p.isVideo) {
+            AsyncImage(es.paco.cine.data.SmbVideoThumb(p.path), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Text("▶", color = Color.White, fontSize = 26.sp)
+            }
+        } else AsyncImage(SmbImage(p.path), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }
