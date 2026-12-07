@@ -63,6 +63,7 @@ object Look {
         "ondas" to ("Ondas" to es.paco.cine.R.drawable.fondo_ondas),
         "navidad" to ("Navidad" to es.paco.cine.R.drawable.fondo_navidad),
         "galaxia" to ("Galaxia" to es.paco.cine.R.drawable.fondo_galaxia),
+        "rosa" to ("Rosa" to es.paco.cine.R.drawable.fondo_rosa),
     )
     var accentKey by mutableStateOf("amarillo")
     var backgroundKey by mutableStateOf("telon")
