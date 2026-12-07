@@ -128,6 +128,8 @@ data class Playable(
     val season: Int? = null,
     val episode: Int? = null,
     val year: Int? = null,
+    /** Vídeo casero del Álbum (móvil): puede venir girado. */
+    val homeVideo: Boolean = false,
 )
 
 fun tmdbImage(path: String?, size: String): String? =

@@ -201,6 +201,7 @@ class PlayerActivity : ComponentActivity() {
         )
         val p = MediaPlayer(vlc)
         p.attachViews(videoLayout, null, true, false)
+        p.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
         p.setEventListener { ev -> onPlayerEvent(ev) }
         libVlc = vlc
         player = p
@@ -237,6 +238,12 @@ class PlayerActivity : ComponentActivity() {
         subChosenByUser = false
         val media = Media(vlc, Uri.parse(item.url ?: smbUrl(cfg, item.path)))
         media.setHWDecoderEnabled(true, false)
+        if (item.homeVideo) {
+            // Vídeos de móvil: suelen llevar la rotación en los metadatos. Sin "direct rendering"
+            // VLC puede girarlos y calcular bien el tamaño, así no se deforman.
+            media.addOption(":no-mediacodec-dr")
+            media.addOption(":no-omxil-dr")
+        }
         media.addOption(if (live) ":network-caching=1500" else ":network-caching=3000")
         item.referer?.let { media.addOption(":http-referrer=$it") }
         if (item.url != null && item.url.startsWith("rtsp")) {
@@ -259,7 +266,7 @@ class PlayerActivity : ComponentActivity() {
         media.release()
         p.play()
         // Si el vídeo no trae subtítulos, se baja el español (España) solo.
-        if (!live && item.subtitles.isEmpty() && "es" in cfg.subLangs) fetchSubtitle(item, "es", announce = false)
+        if (!live && !item.homeVideo && item.subtitles.isEmpty() && "es" in cfg.subLangs) fetchSubtitle(item, "es", announce = false)
     }
 
     /**
