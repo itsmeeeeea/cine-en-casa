@@ -130,7 +130,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rescan() {
         if (_busy.value) return
-        if (config.value.host.isBlank()) { autoSetup(); return }
+        if (config.value.host.isBlank() && !es.paco.cine.data.Drive.enabled(config.value)) { autoSetup(); return }
         viewModelScope.launch {
             _busy.value = true
             val r = repo.scan { msg -> _status.value = msg }
@@ -299,6 +299,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             tmdbKey = form["tmdb"]?.trim() ?: old.tmdbKey,
             osUser = form["osUser"]?.trim() ?: old.osUser,
             osPass = form["osPass"]?.takeIf { it.isNotEmpty() } ?: old.osPass,
+            driveSaJson = form["driveSa"]?.trim()?.takeIf { it.isNotEmpty() } ?: if (form["driveOff"] == "1") "" else old.driveSaJson,
+            driveFolders = form["driveFolders"]?.split('\n', ',', ' ')?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct() ?: old.driveFolders,
         )
         repo.saveConfig(c)
         form["fixTitle"]?.trim()?.takeIf { it.isNotEmpty() }?.let { t ->
@@ -306,6 +308,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Clave de TMDB nueva: comprobarla y volver a buscar las carátulas.
         if (c.tmdbKey != old.tmdbKey) { checkTmdb(); rescan() }
+        // Drive nuevo o carpetas distintas: volver a leer la biblioteca.
+        else if (c.driveSaJson != old.driveSaJson || c.driveFolders != old.driveFolders) rescan()
         val city = form["city"]?.trim()
         if (city != null && city != old.city) setCity(city) else refreshExtras()
         _status.value = "Ajustes guardados desde el móvil"

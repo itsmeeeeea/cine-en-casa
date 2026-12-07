@@ -236,7 +236,7 @@ class PlayerActivity : ComponentActivity() {
         lengthMs = 0
         pendingSeek = startAt
         subChosenByUser = false
-        val media = Media(vlc, Uri.parse(item.url ?: smbUrl(cfg, item.path)))
+        val media = Media(vlc, Uri.parse(item.url ?: es.paco.cine.data.mediaUrl(cfg, item.path)))
         media.setHWDecoderEnabled(true, false)
         if (item.homeVideo) {
             // Vídeos de móvil: suelen llevar la rotación en los metadatos. Sin "direct rendering"
@@ -255,12 +255,12 @@ class PlayerActivity : ComponentActivity() {
                 media.addOption(":rtsp-pwd=" + Uri.decode(info.substringAfter(':', "")))
             }
         }
-        if (item.url == null && cfg.user.isNotBlank()) {
+        if (item.url == null && !es.paco.cine.data.Drive.isDrive(item.path) && cfg.user.isNotBlank()) {
             media.addOption(":smb-user=${cfg.user}")
             media.addOption(":smb-pwd=${cfg.password}")
         }
         for (sub in item.subtitles) {
-            media.addSlave(IMedia.Slave(IMedia.Slave.Type.Subtitle, 4, smbUrl(cfg, sub)))
+            media.addSlave(IMedia.Slave(IMedia.Slave.Type.Subtitle, 4, es.paco.cine.data.mediaUrl(cfg, sub)))
         }
         p.media = media
         media.release()

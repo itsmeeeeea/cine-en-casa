@@ -56,11 +56,16 @@ class VideoThumbFetcher(private val context: Context, private val data: SmbVideo
 
     private fun makeThumb(out: File) {
         val cfg = Repository.get(context).config.value
-        val smb = SmbFile("smb://${cfg.host}/${data.path}", SmbSource.buildContext(cfg.user, cfg.password))
-        val src = SmbDataSource(SmbRandomAccessFile(smb, "r"))
         val mmr = MediaMetadataRetriever()
+        var src: SmbDataSource? = null
         try {
-            mmr.setDataSource(src)
+            if (Drive.isDrive(data.path)) {
+                mmr.setDataSource(Drive.url({ cfg }, data.path) ?: error("sin Drive"), emptyMap())
+            } else {
+                val smb = SmbFile("smb://${cfg.host}/${data.path}", SmbSource.buildContext(cfg.user, cfg.password))
+                src = SmbDataSource(SmbRandomAccessFile(smb, "r"))
+                mmr.setDataSource(src)
+            }
             val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             // Un fotograma al 10 % del vídeo (máx. 5 s) para evitar el negro del principio.
             val atUs = minOf(dur / 10, 5_000L) * 1000
@@ -73,7 +78,7 @@ class VideoThumbFetcher(private val context: Context, private val data: SmbVideo
             tmp.renameTo(out)
         } finally {
             runCatching { mmr.release() }
-            runCatching { src.close() }
+            runCatching { src?.close() }
         }
     }
 

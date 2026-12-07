@@ -65,6 +65,8 @@ data class Library(
     val shows: List<Show> = emptyList(),
     val photos: List<Photo> = emptyList(),
     val scannedAt: Long = 0,
+    /** Rutas "gdrive/..." → id del archivo en Google Drive. */
+    val driveIds: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -110,6 +112,9 @@ data class ServerConfig(
     val osUser: String = "",
     val osPass: String = "",
     val subLangs: List<String> = listOf("es", "en", "de", "fr"),
+    // Google Drive: clave JSON de la cuenta de servicio y enlaces de carpetas extra
+    val driveSaJson: String = "",
+    val driveFolders: List<String> = emptyList(),
 )
 
 /** Something that can be played: a movie or an episode. */

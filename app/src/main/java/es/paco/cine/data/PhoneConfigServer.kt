@@ -60,7 +60,7 @@ class PhoneConfigServer(
         val requestLine = header.lineSequence().firstOrNull().orEmpty()
         val length = Regex("(?i)content-length:\\s*(\\d+)").find(header)?.groupValues?.get(1)?.toInt() ?: 0
         var saved = false
-        if (requestLine.startsWith("POST") && length in 1..64_000) {
+        if (requestLine.startsWith("POST") && length in 1..200_000) {
             val body = ByteArray(length)
             var read = 0
             while (read < length) {
@@ -117,6 +117,12 @@ ${fixSection()}
 <label>Usuario del disco (vacío = invitado)</label><input name="user" value="${esc(c.user)}">
 <label>Contraseña del disco (vacío = no cambiar)</label><input name="password" type="password">
 <label>Clave de TMDB (carátulas)</label><input name="tmdb" value="${esc(c.tmdbKey)}">
+<h3 id="drive">Google Drive</h3>
+${Drive.serviceEmail(c)?.let { "<p class=ok>Conectado. Comparte cada carpeta de Drive (como lector) con:<br><b style=\"user-select:all\">${esc(it)}</b></p>" } ?: "<small>Elige el archivo .json de la clave de la cuenta de servicio de Google.</small>"}
+<label>Clave de la cuenta de servicio (.json)</label><input type="file" accept=".json,application/json" onchange="var r=new FileReader();r.onload=function(){document.getElementById('sa').value=r.result};r.readAsText(this.files[0])">
+<textarea id="sa" name="driveSa" style="display:none"></textarea>
+<label>Enlaces de carpetas extra (opcional, uno por línea)</label><textarea name="driveFolders" rows="3" style="width:100%;box-sizing:border-box;padding:12px;font-size:15px;border-radius:8px;border:1px solid #444;background:#111;color:#fff">${esc(c.driveFolders.joinToString("\n"))}</textarea>
+<small>Las carpetas compartidas con la cuenta salen solas; aquí solo hace falta poner otras.</small>
 <button type="submit">Guardar</button></form></body></html>
 """
 }

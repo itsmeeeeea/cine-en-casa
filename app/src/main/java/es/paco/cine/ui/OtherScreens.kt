@@ -264,6 +264,10 @@ fun SettingsScreen(vm: AppViewModel) {
                     )
                     Text("Subtítulos (OpenSubtitles): " + if (cfg.osUser.isBlank()) "sin usuario (se usará sin cuenta, menos descargas)" else cfg.osUser, color = line, fontSize = 14.sp)
                     Text("Disco: " + cfg.host.ifBlank { "no encontrado" }, color = line, fontSize = 14.sp)
+                    Text(
+                        "Google Drive: " + (es.paco.cine.data.Drive.serviceEmail(cfg)?.let { "comparte tus carpetas con $it" } ?: "sin configurar"),
+                        color = line, fontSize = 14.sp,
+                    )
                     Text("Calendario: " + if (cfg.icalUrl.isBlank()) "sin configurar" else "configurado", color = line, fontSize = 14.sp)
                     Text("Ciudad: " + cfg.city.ifBlank { "automática" }, color = line, fontSize = 14.sp)
                 }

@@ -30,7 +30,7 @@ class Repository private constructor(private val context: Context) {
     private val progressFile = File(context.filesDir, "progress.json")
     private val configFile = File(context.filesDir, "config.json")
 
-    private val _library = MutableStateFlow(load(libraryFile) ?: Library())
+    private val _library = MutableStateFlow((load<Library>(libraryFile) ?: Library()).also { Drive.ids = it.driveIds })
     val library: StateFlow<Library> = _library.asStateFlow()
 
     private val _progress = MutableStateFlow<Map<String, Progress>>(load(progressFile) ?: emptyMap())
@@ -148,8 +148,19 @@ class Repository private constructor(private val context: Context) {
     suspend fun scan(onStatus: (String) -> Unit): Result<Library> = withContext(Dispatchers.IO) {
         runCatching {
             val cfg = _config.value
-            onStatus("Leyendo el disco…")
-            val files = SmbSource(cfg).scan { onStatus("Leyendo: $it") }
+            val useDrive = Drive.enabled(cfg)
+            val smbFiles = if (cfg.host.isBlank() && useDrive) emptyList() else {
+                onStatus("Leyendo el disco…")
+                // Con Drive configurado, un fallo del disco no impide leer Drive.
+                if (useDrive) runCatching { SmbSource(cfg).scan { onStatus("Leyendo: $it") } }.getOrDefault(emptyList())
+                else SmbSource(cfg).scan { onStatus("Leyendo: $it") }
+            }
+            val (driveFiles, driveIds) = if (useDrive) {
+                onStatus("Leyendo Google Drive…")
+                runCatching { Drive.scan(cfg) { onStatus(it) } }.getOrElse { onStatus("Drive: ${it.message}"); emptyList<FoundFile>() to emptyMap() }
+            } else emptyList<FoundFile>() to emptyMap()
+            Drive.ids = driveIds
+            val files = smbFiles + driveFiles
             val subsByDir = files.filter { NameParser.isSub(it.path) }.groupBy { it.path.substringBeforeLast('/') }
             val videos = files.filter { NameParser.isVideo(it.path) && (it.size == 0L || it.size > 30_000_000L) }
 
@@ -251,6 +262,7 @@ class Repository private constructor(private val context: Context) {
                 movies = finalMovies.sortedBy { NameParser.normalize(it.title) },
                 shows = finalShows.sortedBy { NameParser.normalize(it.title) },
                 scannedAt = System.currentTimeMillis(),
+                driveIds = driveIds,
             )
             _library.value = lib
             save(libraryFile, lib)

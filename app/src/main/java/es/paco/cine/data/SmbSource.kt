@@ -93,8 +93,13 @@ fun smbUrl(config: ServerConfig, path: String): String {
     return "smb://${config.host}/$encoded"
 }
 
-/** Abre un archivo del disco para leerlo (fotos del Álbum). */
+/** URL para el reproductor: el disco (smb://) o Google Drive (a través del proxy local). */
+fun mediaUrl(config: ServerConfig, path: String): String =
+    if (Drive.isDrive(path)) Drive.url({ config }, path) ?: "" else smbUrl(config, path)
+
+/** Abre un archivo del disco o de Drive para leerlo (fotos del Álbum). */
 fun openSmb(config: ServerConfig, path: String): java.io.InputStream {
+    if (Drive.isDrive(path)) return Drive.open(config, path)
     val ctx = SmbSource.buildContext(config.user, config.password)
     return SmbFile("smb://${config.host}/$path", ctx).inputStream
 }
