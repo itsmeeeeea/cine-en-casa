@@ -56,6 +56,7 @@ object Look {
         "rojo" to ("Rojo" to Color(0xFFE0393E)),
         "blanco" to ("Blanco agrisado" to Color(0xFFD6D6D2)),
         "azul" to ("Azul grisáceo" to Color(0xFF8AA4BC)),
+        "rosa" to ("Rosa" to Color(0xFFFF0DC7)),
     )
     val backgrounds = linkedMapOf(
         "telon" to ("Telón" to es.paco.cine.R.drawable.fondo_telon),
