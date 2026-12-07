@@ -144,10 +144,10 @@ object Drive {
         return t.takeIf { Regex("^[\\w-]{10,}$").matches(it) }
     }
 
-    /** Carpeta raíz compartida: si se llama como una sección (Películas, Series, Recovery…) se respeta. */
+    /** Carpeta raíz compartida: si se llama como una sección (Películas, Series, Álbum…) se respeta. */
     private fun keepsRootName(name: String): Boolean {
         val n = NameParser.normalize(name)
-        return n in setOf("peliculas", "pelis", "movies", "cine", "series", "series tv", "recovery", "album", "fotos")
+        return n in setOf("peliculas", "pelis", "movies", "cine", "series", "series tv", "album", "albumes", "fotos")
     }
 
     /** Recorre todas las carpetas de Drive. Devuelve los archivos y el mapa ruta → id. */
@@ -191,7 +191,7 @@ object Drive {
                 out += FoundFile(
                     path = path,
                     // Igual que en el disco: la carpeta compartida hace de "recurso compartido" y no cuenta,
-                    // salvo que ella misma sea Películas, Series o Recovery.
+                    // salvo que ella misma sea Películas, Series o Álbum.
                     segments = (if (keepRoot) segs else segs.drop(1)) + name,
                     size = f.size,
                     modified = f.modified,

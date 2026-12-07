@@ -32,9 +32,9 @@ object NameParser {
     private fun top(segments: List<String>) = if (segments.size > 1) normalize(segments.first()) else ""
     /** Carpeta "Películas" (o Peliculas, Pelis, Movies) en la raíz de la carpeta compartida. */
     fun isInMoviesFolder(segments: List<String>) = top(segments) in setOf("peliculas", "pelis", "movies", "cine")
-    /** Carpeta "Recovery" (recuerdos familiares) o carpetas Álbum/Fotos: van al Álbum. */
+    /** Carpetas Álbum/Fotos: van al Álbum. */
     fun isInAlbumFolder(segments: List<String>) =
-        top(segments) == "recovery" || segments.dropLast(1).any { albumFolder.containsMatchIn(it.trim()) }
+        segments.dropLast(1).any { albumFolder.containsMatchIn(it.trim()) }
     /** Quita caracteres que la tele no sabe pintar (salen como cuadraditos). */
     fun printable(s: String): String =
         s.replace(Regex("""[\p{C}\p{Co}\uFFFD\u25A1\u25AF]"""), " ").replace(Regex("""\s+"""), " ").trim()

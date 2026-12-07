@@ -75,7 +75,7 @@ class SmbSource(private val config: ServerConfig) {
                     val role = when {
                         n in setOf("peliculas", "pelis", "movies", "cine") -> "movies"
                         n in setOf("series", "series tv") -> "series"
-                        n == "recovery" -> "album"
+                        n == "album" || n == "albumes" -> "album"
                         else -> null
                     } ?: continue
                     found.getOrPut(role) { mutableListOf() } += "$share/$t"
@@ -104,7 +104,7 @@ class SmbSource(private val config: ServerConfig) {
             }
             return out
         }
-        val canonical = mapOf("movies" to "Películas", "series" to "Series", "album" to "Recovery")
+        val canonical = mapOf("movies" to "Películas", "series" to "Series", "album" to "Álbum")
         for ((role, list) in dirs) for (dir in list.distinct()) {
             val segs = dir.trim('/').split('/')
             val before = out.size

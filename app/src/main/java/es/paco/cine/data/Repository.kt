@@ -183,7 +183,7 @@ class Repository private constructor(private val context: Context) {
             val movies = mutableListOf<Movie>()
             val episodesByShow = linkedMapOf<String, MutableList<Pair<String, Episode>>>()
 
-            // Películas: solo la carpeta "Películas" si existe; el Álbum (Recovery) va aparte.
+            // Películas: solo la carpeta "Películas" si existe; el Álbum va aparte.
             val hasMoviesFolder = videos.any { NameParser.isInMoviesFolder(it.segments) }
             for (f in videos) {
                 if (NameParser.isInAlbumFolder(f.segments)) continue
@@ -255,7 +255,7 @@ class Repository private constructor(private val context: Context) {
                 }
             }
 
-            // Álbum: fotos y vídeos de la carpeta Recovery (y de carpetas Álbum/Fotos).
+            // Álbum: fotos y vídeos de la carpeta Álbum (o la elegida en Ajustes).
             val photos = files.filter {
                 NameParser.isInAlbumFolder(it.segments) && (NameParser.isImage(it.path) || NameParser.isVideo(it.path))
             }.map { Photo(it.path, it.modified, isVideo = NameParser.isVideo(it.path)) }

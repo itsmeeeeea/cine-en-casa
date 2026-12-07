@@ -476,7 +476,7 @@ private fun AlbumGrid(vm: AppViewModel) {
         }
         if (shown.isEmpty()) {
             Text(
-                if (lib.photos.isEmpty()) "No hay fotos ni vídeos. El Álbum lee la carpeta \"Recovery\" del disco; pulsa Actualizar biblioteca en Ajustes." else "Nada con estos filtros.",
+                if (lib.photos.isEmpty()) "No hay fotos ni vídeos. El Álbum lee la carpeta \"Álbum\" del disco (se puede cambiar en Ajustes); pulsa Actualizar biblioteca en Ajustes." else "Nada con estos filtros.",
                 color = TextDim, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(top = 12.dp, end = 64.dp),
             )
             return@Row
