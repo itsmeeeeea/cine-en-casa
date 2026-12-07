@@ -215,8 +215,10 @@ class Repository private constructor(private val context: Context) {
                     prev.copy(subtitles = m.subtitles, addedAt = m.addedAt)
                 } else {
                     onStatus("Buscando carátulas ($done/$total): ${m.title}")
-                    val id = runCatching { tmdb.findMovie(m.title, m.year) }.getOrNull()
-                    if (id != null) runCatching { tmdb.movieDetails(m, id) }.getOrDefault(m) else m
+                    capped(m) {
+                        val id = tmdb.findMovie(m.title, m.year)
+                        if (id != null) tmdb.movieDetails(m, id) else m
+                    }
                 }
             }
 
@@ -241,12 +243,14 @@ class Repository private constructor(private val context: Context) {
                         prev.copy(episodes = episodes.map { e -> prevEpisodes[e.path]!!.copy(subtitles = e.subtitles, addedAt = e.addedAt) })
                     prev?.tmdbId != null -> {
                         onStatus("Actualizando episodios ($done/$total): ${prev.title}")
-                        runCatching { tmdb.showDetails(prev.copy(episodes = episodes), prev.tmdbId) }.getOrDefault(prev.copy(episodes = episodes))
+                        capped(prev.copy(episodes = episodes)) { tmdb.showDetails(prev.copy(episodes = episodes), prev.tmdbId) }
                     }
                     else -> {
                         onStatus("Buscando carátulas ($done/$total): $name")
-                        val id = runCatching { tmdb.findShow(name, null) }.getOrNull()
-                        if (id != null) runCatching { tmdb.showDetails(base, id) }.getOrDefault(base) else base
+                        capped(base) {
+                            val id = tmdb.findShow(name, null)
+                            if (id != null) tmdb.showDetails(base, id) else base
+                        }
                     }
                 }
             }
@@ -267,6 +271,18 @@ class Repository private constructor(private val context: Context) {
             _library.value = lib
             save(libraryFile, lib)
             lib
+        }
+    }
+
+    /** Un título que tarda demasiado (o falla) no para la actualización: se deja sin carátula y se sigue. */
+    private val metaPool = java.util.concurrent.Executors.newCachedThreadPool()
+    private fun <T> capped(default: T, block: () -> T): T {
+        val f = metaPool.submit<T> { block() }
+        return try {
+            f.get(40, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            f.cancel(true)
+            default
         }
     }
 

@@ -94,7 +94,8 @@ class Tmdb(private val key: String) {
     fun showDetails(show: Show, id: Int): Show {
         val j = get("tv/$id", mapOf("append_to_response" to "credits")) ?: return show
         val seasonData = mutableMapOf<Int, Map<Int, JSONObject>>()
-        for (s in show.seasons) {
+        // Solo temporadas razonables (un número raro en el nombre no debe lanzar cientos de consultas).
+        for (s in show.seasons.filter { it in 0..60 }.take(40)) {
             val sj = get("tv/$id/season/$s") ?: continue
             seasonData[s] = sj.optJSONArray("episodes").objects().associateBy { it.optInt("episode_number") }
         }
