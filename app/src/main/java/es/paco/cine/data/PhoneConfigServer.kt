@@ -103,7 +103,7 @@ button{margin-top:20px;width:100%;padding:14px;font-size:17px;font-weight:600;bo
 ${if (saved) "<p class=ok>Guardado. Ya puedes volver a la tele.</p>" else ""}
 <form method="post">
 ${fixSection()}
-<h3>General</h3><label>Ciudad (vacío = automática por internet)</label><input name="city" value="${esc(c.city)}">
+<h3>General</h3><label>Ciudad (vacío = Manzanares)</label><input name="city" value="${esc(c.city)}">
 <label>Enlace privado del calendario (iCal / .ics)</label><input name="ical" value="${esc(c.icalUrl)}" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics">
 <small>Google Calendar: Configuración &gt; tu calendario &gt; Dirección secreta en formato iCal.</small>
 <h3 id="camaras">Cámaras Tapo</h3><small>En la app Tapo: cámara &gt; Ajustes &gt; Ajustes avanzados &gt; Cuenta de la cámara.</small>

@@ -286,7 +286,7 @@ fun SettingsScreen(vm: AppViewModel) {
                         color = line, fontSize = 14.sp,
                     )
                     Text("Calendario: " + if (cfg.icalUrl.isBlank()) "sin configurar" else "configurado", color = line, fontSize = 14.sp)
-                    Text("Ciudad: " + cfg.city.ifBlank { "automática" }, color = line, fontSize = 14.sp)
+                    Text("Ciudad: " + cfg.city.ifBlank { "Manzanares" }, color = line, fontSize = 14.sp)
                 }
             }
         }

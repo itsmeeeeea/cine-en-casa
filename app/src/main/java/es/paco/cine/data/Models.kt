@@ -93,6 +93,8 @@ data class ServerConfig(
     val lat: Double? = null,
     val lon: Double? = null,
     val regionCode: String = "",
+    /** La ciudad la ha escrito el usuario (si no, se usa Manzanares). */
+    val cityManual: Boolean = false,
     // Calendario (enlace iCal privado)
     val icalUrl: String = "",
     // Cámaras Tapo ("Cuenta de la cámara")

@@ -71,6 +71,9 @@ object Regions {
 }
 
 object LocationService {
+    /** Ubicación por defecto (Paco): Manzanares, Ciudad Real. */
+    val DEFAULT = Place("Manzanares", 38.9993, -3.3708, "CM")
+
     /** Ubicación aproximada por la conexión a internet (nivel ciudad). */
     fun byIp(): Place? {
         val j = httpGet("https://ipapi.co/json/")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null

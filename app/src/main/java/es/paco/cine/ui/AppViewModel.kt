@@ -174,12 +174,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshExtras() {
         viewModelScope.launch(Dispatchers.IO) {
             var c = config.value
-            if (c.lat == null || c.lon == null) {
-                val p = runCatching { es.paco.cine.data.LocationService.byIp() }.getOrNull()
-                if (p != null) {
-                    c = config.value.copy(city = p.city, lat = p.lat, lon = p.lon, regionCode = p.regionCode)
-                    repo.saveConfig(c)
-                }
+            // Sin ciudad escrita a mano: Manzanares (también sustituye la que se sacaba antes por internet).
+            val d = es.paco.cine.data.LocationService.DEFAULT
+            if (!c.cityManual && (c.lat != d.lat || c.lon != d.lon)) {
+                c = config.value.copy(city = d.city, lat = d.lat, lon = d.lon, regionCode = d.regionCode)
+                repo.saveConfig(c)
             }
             val weather = if (c.lat != null && c.lon != null) runCatching { es.paco.cine.data.WeatherService.get(c.lat!!, c.lon!!) }.getOrNull() else null
             val warnings = runCatching { es.paco.cine.data.WarningService.get(c.regionCode) }.getOrDefault(emptyList())
@@ -192,11 +191,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setCity(city: String) {
         viewModelScope.launch(Dispatchers.IO) {
             if (city.isBlank()) {
-                repo.saveConfig(config.value.copy(city = "", lat = null, lon = null, regionCode = ""))
+                val d = es.paco.cine.data.LocationService.DEFAULT
+                repo.saveConfig(config.value.copy(city = d.city, lat = d.lat, lon = d.lon, regionCode = d.regionCode, cityManual = false))
             } else {
                 val p = runCatching { es.paco.cine.data.LocationService.byName(city) }.getOrNull()
                 if (p == null) { _status.value = "No encuentro la ciudad \"$city\""; return@launch }
-                repo.saveConfig(config.value.copy(city = p.city, lat = p.lat, lon = p.lon, regionCode = p.regionCode))
+                repo.saveConfig(config.value.copy(city = p.city, lat = p.lat, lon = p.lon, regionCode = p.regionCode, cityManual = true))
             }
             _channels.value = emptyList()
             refreshExtras()
