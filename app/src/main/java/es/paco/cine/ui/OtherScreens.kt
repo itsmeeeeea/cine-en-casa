@@ -216,6 +216,46 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
+        item { SettingsHeader("Ondas de la Radio") }
+        item {
+            SettingRow("Número de ondas") {
+                listOf(3, 4, 5).forEach { n -> Pill("$n", selected = cfg.vizWaves == n, onClick = { vm.update { it.copy(vizWaves = n) } }) }
+            }
+        }
+        items(es.paco.cine.player.WaveColors.bandNames(cfg.vizWaves.coerceIn(3, 5)).withIndex().toList(), key = { "viz:" + it.index }) { (i, band) ->
+            val current = es.paco.cine.player.WaveColors.forWave(cfg, i)
+            SettingRow(band) {
+                es.paco.cine.player.WaveColors.all.forEach { (k, label, color) ->
+                    Pill(label, selected = current == k, onClick = {
+                        vm.update { c ->
+                            val list = (0 until 5).map { es.paco.cine.player.WaveColors.forWave(c, it) }.toMutableList()
+                            list[i] = k
+                            c.copy(vizColors = list)
+                        }
+                    }, leading = { Box(Modifier.size(14.dp).clip(CircleShape).background(color)) })
+                }
+            }
+        }
+        item {
+            SettingRow("Suavidad") {
+                listOf(20, 40, 60, 80, 100).forEach { v -> Pill("$v %", selected = cfg.vizSmooth == v, onClick = { vm.update { it.copy(vizSmooth = v) } }) }
+            }
+        }
+        item {
+            SettingRow("Intensidad") {
+                listOf(40, 60, 80, 100).forEach { v -> Pill("$v %", selected = cfg.vizIntensity == v, onClick = { vm.update { it.copy(vizIntensity = v) } }) }
+            }
+        }
+        item {
+            SettingRow("Desenfoque") {
+                listOf(0, 25, 50, 75, 100).forEach { v -> Pill("$v %", selected = cfg.vizBlur == v, onClick = { vm.update { it.copy(vizBlur = v) } }) }
+            }
+        }
+        item {
+            SettingRow("Brillo del centro") {
+                listOf(0, 25, 50, 75, 100).forEach { v -> Pill("$v %", selected = cfg.vizCenter == v, onClick = { vm.update { it.copy(vizCenter = v) } }) }
+            }
+        }
         item { SettingsHeader("Subtítulos") }
         item {
             SettingRow("Idiomas") {

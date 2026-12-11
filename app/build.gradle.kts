@@ -73,4 +73,7 @@ dependencies {
     implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("org.codelibs:jcifs:2.1.40")
     implementation("com.google.zxing:core:3.5.3")
+    // Radio: Media3 deja leer el sonido para el visualizador de ondas
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
 }

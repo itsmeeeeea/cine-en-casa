@@ -110,6 +110,13 @@ data class ServerConfig(
     // Salvapantallas: "fotos", "camaras" o "ambas"; "no" lo desactiva
     val screensaver: String = "fotos",
     val screensaverMin: Int = 5,
+    // Visualizador de ondas de la Radio
+    val vizWaves: Int = 5,
+    val vizColors: List<String> = listOf("violeta", "azul", "verde", "naranja", "rosa"),
+    val vizSmooth: Int = 60,
+    val vizIntensity: Int = 80,
+    val vizBlur: Int = 50,
+    val vizCenter: Int = 50,
     // OpenSubtitles
     val osUser: String = "",
     val osPass: String = "",
