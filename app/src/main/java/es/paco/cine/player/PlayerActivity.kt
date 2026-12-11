@@ -536,7 +536,7 @@ class PlayerActivity : ComponentActivity() {
     @Composable
     private fun RadioVisual(item: Playable) {
         val engine = radio
-        RadioScreen(item, repo.config.value, bands = { if (radioActive) engine?.bands else null })
+        RadioScreen(item, repo.config.value, bands = { if (radioActive) engine?.bandsNow() else null })
     }
 
     @Composable

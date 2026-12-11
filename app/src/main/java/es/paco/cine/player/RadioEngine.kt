@@ -37,9 +37,19 @@ class RadioEngine(
     private val onState: (playing: Boolean, buffering: Boolean) -> Unit,
     private val onError: () -> Unit,
 ) {
-    /** Nivel (dB) de cada sub-banda, de graves a agudos. Lo lee el visualizador. */
-    @Volatile var bands: FloatArray = FloatArray(SUB_BANDS) { -120f }
-        private set
+    /**
+     * Análisis guardados con la muestra a la que corresponden. El sonido se analiza al
+     * decodificarlo, un rato antes de que salga por la tele; por eso se guarda un historial
+     * y se enseña el que corresponde a lo que está sonando ahora.
+     */
+    private class Frame(val sample: Long, val bands: FloatArray)
+    private val history = ArrayDeque<Frame>()
+    private val lock = Any()
+    @Volatile private var written = 0L
+    @Volatile private var rate = 44_100
+    private var flushPosMs = 0L
+    private var latencyMs = 300f
+    private val main = android.os.Handler(Looper.getMainLooper())
 
     private val analyzer = Analyzer()
     private val player: ExoPlayer
@@ -82,12 +92,31 @@ class RadioEngine(
         player.playWhenReady = true
     }
 
+    /**
+     * Bandas (dB, de graves a agudos) de lo que suena ahora mismo, o null si no suena nada.
+     * Llamar desde el hilo principal.
+     */
+    fun bandsNow(): FloatArray? {
+        if (!player.isPlaying) return null
+        val r = rate
+        val writtenMs = written * 1000f / r
+        val posMs = (player.currentPosition - flushPosMs).toFloat()
+        val lat = writtenMs - posMs
+        if (lat in 0f..2000f) latencyMs += (lat - latencyMs) * 0.05f
+        val target = written - (latencyMs * r / 1000f).toLong()
+        synchronized(lock) {
+            var pick: Frame? = null
+            for (f in history) { if (f.sample <= target) pick = f else break }
+            return (pick ?: history.firstOrNull())?.bands
+        }
+    }
+
     fun toggle() { player.playWhenReady = !player.playWhenReady }
 
     fun stop() {
         player.stop()
         player.clearMediaItems()
-        bands = FloatArray(SUB_BANDS) { -120f }
+        synchronized(lock) { history.clear() }
     }
 
     fun release() = player.release()
@@ -98,7 +127,6 @@ class RadioEngine(
         private val ring = FloatArray(n)
         private var pos = 0
         private var fresh = 0
-        private var rate = 44_100
         private var channels = 2
         private var encoding = C.ENCODING_PCM_16BIT
         private val re = FloatArray(n)
@@ -108,6 +136,9 @@ class RadioEngine(
         override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
             rate = sampleRateHz; channels = channelCount.coerceAtLeast(1); this.encoding = encoding
             pos = 0; fresh = 0
+            written = 0
+            synchronized(lock) { history.clear() }
+            main.post { flushPosMs = player.currentPosition }
         }
 
         override fun handleBuffer(buffer: ByteBuffer) {
@@ -136,6 +167,7 @@ class RadioEngine(
         private fun push(v: Float) {
             ring[pos] = v
             pos = (pos + 1) % n
+            written++
             if (++fresh >= n / 2) { fresh = 0; analyze() }
         }
 
@@ -156,7 +188,10 @@ class RadioEngine(
                 }
                 out[k] = sum / (z - a)
             }
-            bands = out
+            synchronized(lock) {
+                history.addLast(Frame(written, out))
+                while (history.size > 160) history.removeFirst()
+            }
         }
     }
 

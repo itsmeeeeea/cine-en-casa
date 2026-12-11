@@ -1,5 +1,13 @@
 package es.paco.cine.player
 
+import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -10,67 +18,70 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import es.paco.cine.data.ServerConfig
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** Colores que se pueden elegir para cada onda en Ajustes. */
-object WaveColors {
-    val all: List<Triple<String, String, Color>> = listOf(
-        Triple("violeta", "Violeta", Color(0xFF7B4DFF)),
-        Triple("azul", "Azul", Color(0xFF2F7BFF)),
-        Triple("cian", "Cian", Color(0xFF22D3EE)),
-        Triple("verde", "Verde", Color(0xFF22E07A)),
-        Triple("amarillo", "Amarillo", Color(0xFFFFD23F)),
-        Triple("naranja", "Naranja", Color(0xFFFF8A1F)),
-        Triple("rojo", "Rojo", Color(0xFFFF3B3B)),
-        Triple("rosa", "Rosa", Color(0xFFFF3DA8)),
+/** Opciones del visualizador que se eligen en Ajustes. */
+object WaveLook {
+    /** Paletas de 5 colores, de graves a agudos. */
+    val palettes: List<Triple<String, String, IntArray>> = listOf(
+        Triple("arcoiris", "Arcoíris", intArrayOf(0xFF7B4DFF.toInt(), 0xFF2F7BFF.toInt(), 0xFF22E07A.toInt(), 0xFFFF8A1F.toInt(), 0xFFFF3DA8.toInt())),
+        Triple("frios", "Fríos", intArrayOf(0xFF5B3CFF.toInt(), 0xFF2F7BFF.toInt(), 0xFF22D3EE.toInt(), 0xFF22E0B0.toInt(), 0xFFB57BFF.toInt())),
+        Triple("calidos", "Cálidos", intArrayOf(0xFFFF3B3B.toInt(), 0xFFFF8A1F.toInt(), 0xFFFFD23F.toInt(), 0xFFFF3DA8.toInt(), 0xFFC04DFF.toInt())),
+        Triple("kittv", "Rosa", intArrayOf(0xFFFF0DC7.toInt(), 0xFF8A4DFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4D7BFF.toInt(), 0xFFFF9AE0.toInt())),
     )
-    val defaults = listOf("violeta", "azul", "verde", "naranja", "rosa")
-    fun color(key: String?): Color = all.firstOrNull { it.first == key }?.third ?: Color.White
-    fun forWave(cfg: ServerConfig, i: Int): String = cfg.vizColors.getOrNull(i) ?: defaults[i]
-    fun bandNames(n: Int): List<String> = when (n) {
-        3 -> listOf("Graves", "Medios", "Agudos")
-        4 -> listOf("Graves", "Medio-graves", "Medio-agudos", "Agudos")
-        else -> listOf("Graves", "Medio-graves", "Medios", "Medio-agudos", "Agudos")
+    val motions = listOf("suave" to "Suave", "normal" to "Normal", "viva" to "Viva")
+    val softs = listOf("poco" to "Poco", "medio" to "Medio", "mucho" to "Mucho")
+
+    fun palette(key: String): IntArray = (palettes.firstOrNull { it.first == key } ?: palettes[0]).third
+    /** Tiempo de subida y de bajada (s) de cada onda. */
+    fun times(key: String): Pair<Float, Float> = when (key) {
+        "suave" -> 0.09f to 0.45f
+        "viva" -> 0.02f to 0.12f
+        else -> 0.04f to 0.24f
+    }
+    /** Radio del desenfoque, en proporción a la altura del cuadro. */
+    fun blur(key: String): Float = when (key) {
+        "poco" -> 0.025f
+        "mucho" -> 0.08f
+        else -> 0.045f
     }
 }
 
-private class WaveState(seed: Float) {
-    var amp = 0.06f
-    var peak = 0.3f
-    var lvl = 0f
-    var ph = seed * 6f
-    val seed = seed * 100f
+private class WaveState {
+    var amp = 0f
+    var prev = 0f
+    var peak = 0.4f
+    var ph = 0f
+    var sway = 0f
 }
 
 /**
- * Ondas de luz de la Radio. Cada onda sigue una franja de frecuencias (graves → agudos).
- * El nivel de cada franja se compara con su propio pico reciente, así la figura siempre
- * llena su rango, suene alto o bajo. Los colores se suman como luz (BlendMode.Plus).
- * El borde suave se hace con varias capas un poco más grandes y más tenues (sin blur,
- * que el Fire Stick con Android 9 no tiene).
+ * Ondas de luz de la Radio. Cada onda sigue una franja de frecuencias (graves → agudos) y
+ * SOLO se mueve con el sonido: sin sonido se queda quieta y se apaga. Altura = energía de
+ * su franja; la ondulación y el vaivén avanzan con los cambios de esa energía.
+ * Se dibuja en un mapa de bits con desenfoque real (BlurMaskFilter) y suma de luz (ADD),
+ * siempre dentro de su cuadro.
  */
 @Composable
 fun RadioWaves(bands: () -> FloatArray?, cfg: ServerConfig, modifier: Modifier = Modifier) {
-    val n = cfg.vizWaves.coerceIn(3, 5)
-    val waves = remember { List(5) { WaveState(Math.random().toFloat()) } }
+    val waves = remember { List(5) { WaveState() } }
     var frame by remember { mutableLongStateOf(0L) }
     val cfgNow by rememberUpdatedState(cfg)
     val source by rememberUpdatedState(bands)
-    val time = remember { floatArrayOf(0f) }
+    val holder = remember { arrayOfNulls<Bitmap>(1) }
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) } }
+    val blit = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+    val blurCache = remember { HashMap<Int, BlurMaskFilter>() }
 
     LaunchedEffect(Unit) {
         var last = 0L
@@ -78,96 +89,106 @@ fun RadioWaves(bands: () -> FloatArray?, cfg: ServerConfig, modifier: Modifier =
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0.016f else min(0.05f, (now - last) / 1e9f)
                 last = now
-                time[0] += dt
                 val c = cfgNow
-                val nn = c.vizWaves.coerceIn(3, 5)
+                val n = c.vizWaves.coerceIn(3, 5)
                 val sub = source()
-                for (k in 0 until nn) {
+                val (up, down) = WaveLook.times(c.vizMotion)
+                val ka = 1f - exp(-dt / up)
+                val kr = 1f - exp(-dt / down)
+                for (k in 0 until 5) {
                     val w = waves[k]
-                    if (sub == null) { w.lvl = 0f } else {
-                        // Sub-bandas que caen en la franja k.
-                        val a = k * sub.size / nn
-                        val z = max(a + 1, (k + 1) * sub.size / nn)
+                    var target = 0f
+                    if (sub != null && k < n) {
+                        val a = k * sub.size / n
+                        val z = max(a + 1, (k + 1) * sub.size / n)
                         var s = 0f
                         for (j in a until z) s += sub[j]
                         val db = s / (z - a)
-                        val v = ((db + 95f) / 70f).coerceIn(0f, 1f)
-                        w.peak = max(v, max(w.peak - dt * 0.06f, 0.28f))
-                        w.lvl = ((v / w.peak - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                        val v = ((db + 90f) / 60f).coerceIn(0f, 1f)
+                        // Control de volumen lento: el pico baja despacio (unos 30 s).
+                        w.peak = max(v, max(w.peak - dt * 0.03f, 0.4f))
+                        target = if (db < -78f) 0f else ((v / w.peak - 0.3f) / 0.7f).coerceIn(0f, 1f).pow(1.4f)
                     }
-                    val sm = c.vizSmooth / 100f
-                    val ka = 1f - exp(-dt / (0.03f + 0.22f * sm))
-                    val kr = 1f - exp(-dt / (0.10f + 0.9f * sm))
-                    val target = 0.07f + 0.93f * w.lvl.pow(1.3f)
                     w.amp += (target - w.amp) * (if (target > w.amp) ka else kr)
-                    w.ph += dt * (0.5f + 2.2f * w.amp) * (if (k % 2 == 1) -1f else 1f)
+                    val flux = abs(w.amp - w.prev)
+                    w.prev = w.amp
+                    w.ph += flux * 9f * (if (k % 2 == 1) -1f else 1f)
+                    w.sway += flux * 5f
                 }
                 frame = now
             }
         }
     }
 
-    Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+    Canvas(modifier.clipToBounds()) {
         frame // redibujar en cada fotograma
-        val t = time[0]
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val half = size.width * 0.46f
-        val maxH = size.height * 0.46f * (cfg.vizIntensity / 100f)
-        val layers = 1 + (cfg.vizBlur / 25).coerceIn(0, 4)
+        val c = cfgNow
+        val n = c.vizWaves.coerceIn(3, 5)
+        val bw = max(16, (size.width / 2f).toInt())
+        val bh = max(9, (size.height / 2f).toInt())
+        var bmp = holder[0]
+        if (bmp == null || bmp.width != bw || bmp.height != bh) {
+            bmp?.recycle()
+            bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            holder[0] = bmp
+        }
+        val b = bmp!!
+        b.eraseColor(0)
+        val cv = android.graphics.Canvas(b)
+        val r = max(1f, bh * WaveLook.blur(c.vizSoft))
+        paint.maskFilter = blurCache.getOrPut(r.toInt()) { BlurMaskFilter(r, BlurMaskFilter.Blur.NORMAL) }
+        val margin = r * 2.2f
+        val cx = bw / 2f
+        val cy = bh / 2f
+        val half = bw / 2f - margin
+        val maxH = bh / 2f - margin
+        val pal = WaveLook.palette(c.vizPalette)
+        val steps = 80
         var tot = 0f
-        val steps = 90
         for (k in 0 until n) {
             val w = waves[k]
             tot += w.amp
-            val col = WaveColors.color(WaveColors.forWave(cfg, k))
-            val c = 0.42f * sin(t * (0.13f + 0.05f * k) + w.seed) + 0.12f * sin(t * 0.41f + w.seed * 2)
-            val wid = 0.30f + 0.28f * w.amp
-            val up = 0.55f + 0.45f * sin(t * (0.21f + 0.04f * k) + w.seed * 3)
-            val dn = 1.1f - up * 0.8f
-            val fq = 1.6f + k * 0.35f
-            val brush = Brush.verticalGradient(
-                0f to col, 0.5f to col.copy(alpha = 0.28f), 1f to col,
-                startY = cy - maxH, endY = cy + maxH,
-            )
-            for (l in 0 until layers) {
-                val grow = 1f + l * 0.12f
-                val path = Path()
-                for (j in 0..steps) {
-                    val u = -1f + 2f * j / steps
-                    val pin = (1f - u * u).pow(2)
-                    val g = exp(-((u - c) / wid).pow(2))
-                    val r1 = 1f + 0.28f * sin(u * fq * PI.toFloat() + w.ph)
-                    val x = cx + u * half * (1f + l * 0.03f)
-                    val y = cy - maxH * w.amp * pin * g * up * r1 * grow
-                    if (j == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                for (j in steps downTo 0) {
-                    val u = -1f + 2f * j / steps
-                    val pin = (1f - u * u).pow(2)
-                    val g = exp(-((u - c) / wid).pow(2))
-                    val r2 = 1f + 0.28f * sin(u * fq * PI.toFloat() - w.ph * 0.8f + 1.3f)
-                    path.lineTo(cx + u * half * (1f + l * 0.03f), cy + maxH * w.amp * pin * g * dn * r2 * grow)
-                }
-                path.close()
-                drawPath(path, brush, alpha = 0.9f / layers * (if (l == 0) 1.3f else 1f), blendMode = BlendMode.Plus)
+            if (w.amp < 0.01f) continue
+            // Cada onda tiene su sitio (graves a la izquierda) y se mece con el sonido.
+            val base = -0.45f + 0.9f * k / (n - 1)
+            val center = (base * 0.6f + 0.18f * sin(w.sway + k)).coerceIn(-0.6f, 0.6f)
+            val wid = 0.28f + 0.25f * w.amp
+            val upShare = if (k % 2 == 0) 0.85f else 0.4f
+            val downShare = 1.25f - upShare
+            val fq = 1.4f + k * 0.3f
+            val col = pal[k]
+            val mid = (col and 0x00FFFFFF) or (0x50 shl 24)
+            paint.shader = LinearGradient(0f, cy - maxH, 0f, cy + maxH, intArrayOf(col, mid, col), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            val path = android.graphics.Path()
+            for (j in 0..steps) {
+                val u = -1f + 2f * j / steps
+                val pin = (1f - u * u).pow(2)
+                val g = exp(-((u - center) / wid).pow(2))
+                val rip = (1f + 0.25f * sin(u * fq * PI.toFloat() + w.ph)) / 1.25f
+                val y = cy - maxH * w.amp * pin * g * upShare * rip
+                if (j == 0) path.moveTo(cx + u * half, y) else path.lineTo(cx + u * half, y)
             }
+            for (j in steps downTo 0) {
+                val u = -1f + 2f * j / steps
+                val pin = (1f - u * u).pow(2)
+                val g = exp(-((u - center) / wid).pow(2))
+                val rip = (1f + 0.25f * sin(u * fq * PI.toFloat() - w.ph * 0.8f + 1.3f)) / 1.25f
+                path.lineTo(cx + u * half, cy + maxH * w.amp * pin * g * downShare * rip)
+            }
+            path.close()
+            cv.drawPath(path, paint)
         }
+        // Línea central: fina y tenue en silencio, más brillante con sonido.
         tot /= n
-        // Línea central luminosa.
-        val a = ((0.25f + 0.75f * tot) * cfg.vizCenter / 100f).coerceIn(0f, 1f)
-        if (a > 0f) {
-            val lh = max(2f, size.height * 0.012f)
-            for (l in 0 until layers) {
-                val th = lh * (1 + l * 1.5f)
-                drawRect(
-                    Brush.horizontalGradient(
-                        0f to Color.Transparent, 0.5f to Color.White.copy(alpha = a / (l + 1)), 1f to Color.Transparent,
-                        startX = cx - half, endX = cx + half,
-                    ),
-                    topLeft = Offset(cx - half, cy - th / 2), size = Size(2 * half, th), blendMode = BlendMode.Plus,
-                )
-            }
-        }
+        val a = (0.12f + 0.6f * tot).coerceIn(0f, 1f)
+        paint.shader = LinearGradient(
+            cx - half, 0f, cx + half, 0f,
+            intArrayOf(0x00FFFFFF, (((a * 255).toInt()) shl 24) or 0xFFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP,
+        )
+        val th = max(1.5f, bh * 0.01f)
+        cv.drawRect(cx - half, cy - th, cx + half, cy + th, paint)
+        paint.shader = null
+
+        drawIntoCanvas { it.nativeCanvas.drawBitmap(b, null, RectF(0f, 0f, size.width, size.height), blit) }
     }
 }
