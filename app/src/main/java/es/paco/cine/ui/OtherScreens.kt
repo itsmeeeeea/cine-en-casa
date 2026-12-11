@@ -222,9 +222,9 @@ fun SettingsScreen(vm: AppViewModel) {
                 listOf(3, 4, 5).forEach { n -> Pill("$n", selected = cfg.vizWaves == n, onClick = { vm.update { it.copy(vizWaves = n) } }) }
             }
         }
-        item {
-            SettingRow("Colores") {
-                es.paco.cine.player.WaveLook.palettes.forEach { (k, label, cols) ->
+        items(listOf("Colores" to 0, "Mezclas" to 4), key = { "pal:" + it.second }) { (title, from) ->
+            SettingRow(title) {
+                es.paco.cine.player.WaveLook.palettes.drop(from).take(4).forEach { (k, label, cols) ->
                     Pill(label, selected = cfg.vizPalette == k, onClick = { vm.update { it.copy(vizPalette = k) } }, leading = {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             cols.take(3).forEach { c -> Box(Modifier.size(10.dp).clip(CircleShape).background(Color(c))) }
