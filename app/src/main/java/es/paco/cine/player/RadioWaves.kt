@@ -38,9 +38,14 @@ object WaveLook {
         Triple("frios", "Fríos", intArrayOf(0xFF5B3CFF.toInt(), 0xFF2F7BFF.toInt(), 0xFF22D3EE.toInt(), 0xFF22E0B0.toInt(), 0xFFB57BFF.toInt())),
         Triple("calidos", "Cálidos", intArrayOf(0xFFFF3B3B.toInt(), 0xFFFF8A1F.toInt(), 0xFFFFD23F.toInt(), 0xFFFF3DA8.toInt(), 0xFFC04DFF.toInt())),
         Triple("kittv", "Rosa", intArrayOf(0xFFFF0DC7.toInt(), 0xFF8A4DFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4D7BFF.toInt(), 0xFFFF9AE0.toInt())),
+        // Mezclas de cálidos y fríos
+        Triple("fuego", "Hielo y fuego", intArrayOf(0xFF2F7BFF.toInt(), 0xFFFF3B3B.toInt(), 0xFF22D3EE.toInt(), 0xFFFF8A1F.toInt(), 0xFF7B4DFF.toInt())),
+        Triple("atardecer", "Atardecer", intArrayOf(0xFF5B3CFF.toInt(), 0xFFFF8A1F.toInt(), 0xFFFF3DA8.toInt(), 0xFF2F7BFF.toInt(), 0xFFFFD23F.toInt())),
+        Triple("aurora", "Aurora", intArrayOf(0xFF22E07A.toInt(), 0xFFFF3DA8.toInt(), 0xFF22D3EE.toInt(), 0xFFFFD23F.toInt(), 0xFF8A4DFF.toInt())),
+        Triple("tropical", "Tropical", intArrayOf(0xFFFF8A1F.toInt(), 0xFF22D3EE.toInt(), 0xFFFF3DA8.toInt(), 0xFF22E07A.toInt(), 0xFF2F7BFF.toInt())),
     )
     val motions = listOf("suave" to "Suave", "normal" to "Normal", "viva" to "Viva")
-    val softs = listOf("poco" to "Poco", "medio" to "Medio", "mucho" to "Mucho")
+    val softs = listOf("poco" to "Limpio", "medio" to "Medio", "mucho" to "Mucho")
 
     fun palette(key: String): IntArray = (palettes.firstOrNull { it.first == key } ?: palettes[0]).third
     /** Tiempo de subida y de bajada (s) de cada onda. */
@@ -51,10 +56,12 @@ object WaveLook {
     }
     /** Radio del desenfoque, en proporción a la altura del cuadro. */
     fun blur(key: String): Float = when (key) {
-        "poco" -> 0.025f
-        "mucho" -> 0.08f
+        "poco" -> 0f
+        "mucho" -> 0.12f
         else -> 0.045f
     }
+    /** Limpio se dibuja a resolución completa; con desenfoque basta media resolución. */
+    fun scale(key: String): Float = if (key == "poco") 1f else 0.5f
 }
 
 private class WaveState {
@@ -124,8 +131,9 @@ fun RadioWaves(bands: () -> FloatArray?, cfg: ServerConfig, modifier: Modifier =
         frame // redibujar en cada fotograma
         val c = cfgNow
         val n = c.vizWaves.coerceIn(3, 5)
-        val bw = max(16, (size.width / 2f).toInt())
-        val bh = max(9, (size.height / 2f).toInt())
+        val sc = WaveLook.scale(c.vizSoft)
+        val bw = max(16, (size.width * sc).toInt())
+        val bh = max(9, (size.height * sc).toInt())
         var bmp = holder[0]
         if (bmp == null || bmp.width != bw || bmp.height != bh) {
             bmp?.recycle()
@@ -135,9 +143,9 @@ fun RadioWaves(bands: () -> FloatArray?, cfg: ServerConfig, modifier: Modifier =
         val b = bmp!!
         b.eraseColor(0)
         val cv = android.graphics.Canvas(b)
-        val r = max(1f, bh * WaveLook.blur(c.vizSoft))
-        paint.maskFilter = blurCache.getOrPut(r.toInt()) { BlurMaskFilter(r, BlurMaskFilter.Blur.NORMAL) }
-        val margin = r * 2.2f
+        val r = bh * WaveLook.blur(c.vizSoft)
+        paint.maskFilter = if (r < 1f) null else blurCache.getOrPut(r.toInt()) { BlurMaskFilter(r, BlurMaskFilter.Blur.NORMAL) }
+        val margin = max(2f, r * 2.2f)
         val cx = bw / 2f
         val cy = bh / 2f
         val half = bw / 2f - margin
