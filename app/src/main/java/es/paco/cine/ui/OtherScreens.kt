@@ -188,6 +188,15 @@ fun SettingsScreen(vm: AppViewModel) {
             }
         }
         item { SettingsHeader("Aspecto") }
+        if (es.paco.cine.ui.skin.Skins.selectable.size > 1) {
+            item {
+                SettingRow("Skin") {
+                    es.paco.cine.ui.skin.Skins.selectable.forEach { sk ->
+                        Pill(sk.name, selected = cfg.skin == sk.key, onClick = { vm.update { it.copy(skin = sk.key) } })
+                    }
+                }
+            }
+        }
         item {
             SettingRow("Fondo") {
                 Look.backgrounds.forEach { (k, v) -> Pill(v.first, selected = cfg.background == k, onClick = { vm.update { it.copy(background = k) } }) }
@@ -195,9 +204,9 @@ fun SettingsScreen(vm: AppViewModel) {
         }
         item {
             SettingRow("Color de acento") {
-                Look.accents.forEach { (k, v) ->
-                    Pill(v.first, selected = cfg.accent == k, onClick = { vm.update { it.copy(accent = k) } },
-                        leading = { Box(Modifier.size(14.dp).clip(CircleShape).background(v.second)) })
+                Look.accentList.forEach { (k, name, color) ->
+                    Pill(name, selected = cfg.accent == k, onClick = { vm.update { it.copy(accent = k) } },
+                        leading = { Box(Modifier.size(14.dp).clip(CircleShape).background(color)) })
                 }
             }
         }

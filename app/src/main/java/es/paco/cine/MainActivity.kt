@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 val tab by vm.tab.collectAsState()
                 val cfg by vm.config.collectAsState()
                 androidx.compose.runtime.SideEffect {
+                    es.paco.cine.ui.skin.Skins.current = cfg.skin
                     es.paco.cine.ui.Look.accentKey = cfg.accent
                     es.paco.cine.ui.Look.backgroundKey = cfg.background
                 }

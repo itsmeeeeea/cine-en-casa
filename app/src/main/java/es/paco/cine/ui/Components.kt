@@ -52,12 +52,15 @@ val TextDim = Color(0xFFC4C4CC)
 /** Aspecto elegido en Ajustes: color de acento y fondo. */
 object Look {
     val accents = linkedMapOf(
-        "amarillo" to ("Amarillo" to Color(0xFFF6C344)),
-        "rojo" to ("Rojo" to Color(0xFFE0393E)),
-        "blanco" to ("Blanco" to Color(0xFFD6D6D2)),
-        "azul" to ("Azul" to Color(0xFF8AA4BC)),
-        "rosa" to ("Rosa" to Color(0xFFFF0DC7)),
+        "amarillo" to "Amarillo",
+        "rojo" to "Rojo",
+        "blanco" to "Blanco",
+        "azul" to "Azul",
+        "rosa" to "Rosa",
     )
+    /** Colores de acento según la skin elegida (para pintar las muestras en Ajustes). */
+    val accentList: List<Triple<String, String, Color>>
+        get() = accents.map { (k, name) -> Triple(k, name, es.paco.cine.ui.skin.Skins.accent(k)) }
     val backgrounds = linkedMapOf(
         "telon" to ("Telón" to es.paco.cine.R.drawable.fondo_telon),
         "ondas" to ("Ondas" to es.paco.cine.R.drawable.fondo_ondas),
@@ -67,7 +70,7 @@ object Look {
     )
     var accentKey by mutableStateOf("amarillo")
     var backgroundKey by mutableStateOf("telon")
-    val accent: Color get() = accents[accentKey]?.second ?: Color(0xFFF6C344)
+    val accent: Color get() = es.paco.cine.ui.skin.Skins.accent(accentKey)
     val backgroundRes: Int get() = (backgrounds[backgroundKey] ?: backgrounds.values.first()).second
 }
 

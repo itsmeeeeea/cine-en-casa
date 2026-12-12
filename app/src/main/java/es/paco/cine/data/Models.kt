@@ -104,7 +104,8 @@ data class ServerConfig(
     val audioDelayMs: Long = 0,
     val favChannels: List<String> = emptyList(),
     val hiddenChannels: List<String> = emptyList(),
-    // Aspecto
+    // Aspecto: skin ("clasico", "cinema"…), fondo y color de acento
+    val skin: String = "clasico",
     val background: String = "telon",
     val accent: String = "amarillo",
     // Salvapantallas: "fotos", "camaras" o "ambas"; "no" lo desactiva
