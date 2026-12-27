@@ -106,6 +106,8 @@ data class ServerConfig(
     val hiddenChannels: List<String> = emptyList(),
     // Aspecto: skin ("clasico", "cinema"…), fondo y color de acento
     val skin: String = "clasico",
+    // Mosca: logo de KITTV sobre el vídeo. "no", "arriba_izq" o "abajo_der"
+    val bug: String = "no",
     val background: String = "telon",
     val accent: String = "amarillo",
     // Salvapantallas: "fotos", "camaras" o "ambas"; "no" lo desactiva

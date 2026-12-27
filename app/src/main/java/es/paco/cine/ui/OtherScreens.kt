@@ -210,6 +210,13 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
+        item {
+            SettingRow("Logo en el vídeo") {
+                listOf("no" to "No", "arriba_izq" to "Arriba a la izquierda", "abajo_der" to "Abajo a la derecha").forEach { (k, l) ->
+                    Pill(l, selected = cfg.bug == k, onClick = { vm.update { it.copy(bug = k) } })
+                }
+            }
+        }
         item { SettingsHeader("Salvapantallas") }
         item {
             SettingRow("Mostrar") {

@@ -556,6 +556,7 @@ class PlayerActivity : ComponentActivity() {
 
         Box(Modifier.fillMaxSize()) {
             if (item.path.startsWith("radio:")) RadioVisual(item)
+            if (saver < 0 && !item.path.startsWith("radio:")) es.paco.cine.ui.ChannelBug(repo.config.value.bug)
             if (buffering && error == null) {
                 Text("Cargando…", color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(14.dp))
             }

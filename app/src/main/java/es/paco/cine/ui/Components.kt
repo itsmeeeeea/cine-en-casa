@@ -276,3 +276,16 @@ fun formatRuntime(min: Int?): String = when {
 
 @Composable
 fun Gap(size: Dp) = androidx.compose.foundation.layout.Spacer(Modifier.size(size))
+
+/** Mosca: el logo de KITTV en una esquina del vídeo, como el de las cadenas de televisión. */
+@Composable
+fun ChannelBug(position: String) {
+    if (position != "arriba_izq" && position != "abajo_der") return
+    Box(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 28.dp)) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(es.paco.cine.R.drawable.kittv_logo), "KITTV",
+            Modifier.align(if (position == "arriba_izq") Alignment.TopStart else Alignment.BottomEnd)
+                .height(30.dp).graphicsLayer { alpha = 0.65f },
+        )
+    }
+}
