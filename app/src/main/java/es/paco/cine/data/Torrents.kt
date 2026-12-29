@@ -19,6 +19,8 @@ import org.libtorrent4j.swig.add_torrent_params
 import org.libtorrent4j.swig.byte_vector
 import org.libtorrent4j.swig.error_code
 import org.libtorrent4j.swig.libtorrent
+import org.libtorrent4j.swig.address
+import org.libtorrent4j.swig.ip_filter
 import org.libtorrent4j.swig.settings_pack
 import java.io.File
 import java.io.RandomAccessFile
@@ -440,7 +442,17 @@ class TorrentManager(
             .setBoolean(settings_pack.bool_types.close_redundant_connections.swigValue(), false)
             .setInteger(settings_pack.int_types.unchoke_slots_limit.swigValue(), 0)
             .setInteger(settings_pack.int_types.allowed_fast_set_size.swigValue(), 0)
-        SessionManager(false).also { it.start(SessionParams(sp).apply { setPosixDiskIO() }); directSession = it }
+        SessionManager(false).also {
+            it.start(SessionParams(sp).apply { setPosixDiskIO() })
+            // libtorrent se salta el límite de envíos con la red de casa: quitar ese trato aparte.
+            it.swig().set_peer_class_filter(ip_filter().apply {
+                val err = error_code()
+                // 1 = solo la clase general, la que sí respeta el límite.
+                add_rule(address.from_string("0.0.0.0", err), address.from_string("255.255.255.255", err), 1)
+                add_rule(address.from_string("::", err), address.from_string("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", err), 1)
+            })
+            directSession = it
+        }
     }
 
     private fun haveFile(job: TorrentJob) = File(torrentDir, job.key.hashCode().toUInt().toString() + "-${job.id}.trozos")
