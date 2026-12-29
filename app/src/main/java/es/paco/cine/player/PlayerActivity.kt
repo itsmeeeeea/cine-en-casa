@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
@@ -138,6 +140,22 @@ class PlayerActivity : ComponentActivity() {
     /** El usuario ha elegido subtítulos a mano (o "Sin subtítulos"): no tocar su elección. */
     private var subChosenByUser = false
     private var lastSaved = 0L
+
+    // Saltos: las pulsaciones se suman en seekTarget y el vídeo salta una sola vez, al dejar de pulsar.
+    private var seekTarget by mutableStateOf<Long?>(null)
+    /** Barra de tiempo que se ve al saltar con los controles ocultos. */
+    private var seekOverlay by mutableStateOf(false)
+    /** El foco está en la barra de tiempo: ◀ ▶ mueven el vídeo. */
+    private var barFocused by mutableStateOf(false)
+    /** El vídeo ya ha arrancado y admite saltos. */
+    private var started = false
+    /** Tras saltar, VLC avisa un momento con el tiempo antiguo: se ignora hasta que llega al nuevo. */
+    private var settling: Long? = null
+    private var settlingUntil = 0L
+    private var lastHoldStep = 0L
+    private val seekHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val commitSeek = Runnable { commitSeek() }
+    private val hideSeekOverlay = Runnable { seekOverlay = false }
     private val prefs by lazy { getSharedPreferences("player", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -200,8 +218,9 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        commitSeek()
         saveProgress(force = true)
-        pendingSeek = player?.time?.takeIf { it > 0 } ?: pendingSeek
+        pendingSeek = currentPosition()
         es.paco.cine.data.TorrentManager.current?.stopPlaying()
         releasePlayer()
         radio?.release()
@@ -257,7 +276,11 @@ class PlayerActivity : ComponentActivity() {
         index = i
         error = null
         buffering = true
-        timeMs = 0
+        cancelSeek()
+        seekOverlay = false
+        started = false
+        settling = null
+        timeMs = startAt
         lengthMs = 0
         pendingSeek = startAt
         subChosenByUser = false
@@ -346,8 +369,9 @@ class PlayerActivity : ComponentActivity() {
             MediaPlayer.Event.Playing -> {
                 playing = true
                 buffering = false
+                started = true
                 if (pendingSeek > 0 && !live) {
-                    p.time = pendingSeek
+                    jumpTo(pendingSeek)
                     pendingSeek = 0
                 }
                 p.setAudioDelay(audioDelayMs * 1000)
@@ -358,7 +382,11 @@ class PlayerActivity : ComponentActivity() {
             MediaPlayer.Event.Buffering -> buffering = ev.buffering < 100f
             MediaPlayer.Event.LengthChanged -> lengthMs = ev.lengthChanged
             MediaPlayer.Event.TimeChanged -> {
-                timeMs = ev.timeChanged
+                val goal = settling
+                if (goal == null || kotlin.math.abs(ev.timeChanged - goal) < 8_000 || android.os.SystemClock.uptimeMillis() > settlingUntil) {
+                    settling = null
+                    timeMs = ev.timeChanged
+                }
                 if (buffering && ev.timeChanged > 0) buffering = false
                 saveProgress(force = false)
             }
@@ -411,20 +439,60 @@ class PlayerActivity : ComponentActivity() {
         if (!force && now - lastSaved < 10_000) return
         val p = player ?: return
         val len = if (lengthMs > 0) lengthMs else p.length
-        val t = p.time
+        val t = if (settling != null) currentPosition() else p.time
         if (len > 0 && t > 0) {
             repo.updateProgress(items[index].path, t, len)
             lastSaved = now
         }
     }
 
+    /** Dónde está el vídeo, contando un salto que VLC aún no ha terminado. */
+    private fun currentPosition(): Long = when {
+        !started && pendingSeek > 0 -> pendingSeek
+        settling != null -> settling ?: timeMs
+        else -> player?.time?.takeIf { it > 0 } ?: timeMs
+    }
+
+    /** Suma un salto. El vídeo se mueve cuando pasa un momento sin pulsar. */
     private fun seekBy(deltaMs: Long) {
-        if (live) return
-        val p = player ?: return
-        val target = (p.time + deltaMs).coerceIn(0, if (lengthMs > 0) lengthMs - 2000 else Long.MAX_VALUE)
-        p.time = target
+        if (live || player == null) return
+        seekTo(Seek.target(seekTarget ?: timeMs, deltaMs, lengthMs), delayMs = 600)
+    }
+
+    private fun seekTo(ms: Long, delayMs: Long) {
+        seekTarget = ms
+        lastInteraction = System.currentTimeMillis()
+        if (!controlsVisible) seekOverlay = true
+        seekHandler.removeCallbacks(hideSeekOverlay)
+        seekHandler.removeCallbacks(commitSeek)
+        seekHandler.postDelayed(commitSeek, delayMs)
+    }
+
+    private fun commitSeek() {
+        val target = seekTarget ?: return
+        cancelSeek()
         timeMs = target
-        showControls()
+        if (started) jumpTo(target) else pendingSeek = target
+        if (seekOverlay) seekHandler.postDelayed(hideSeekOverlay, 1500)
+    }
+
+    private fun jumpTo(ms: Long) {
+        settling = ms
+        settlingUntil = android.os.SystemClock.uptimeMillis() + 8_000
+        timeMs = ms
+        player?.time = ms
+    }
+
+    private fun cancelSeek() {
+        seekHandler.removeCallbacks(commitSeek)
+        seekTarget = null
+    }
+
+    /** ◀ ▶ del mando: una pulsación es un salto corto; al mantener, los pasos crecen. */
+    private fun seekKey(event: KeyEvent, forward: Boolean) {
+        if (event.repeatCount > 0 && event.eventTime - lastHoldStep < Seek.HOLD_INTERVAL_MS) return
+        lastHoldStep = event.eventTime
+        seekBy(Seek.holdStep(forward, event.eventTime - event.downTime))
     }
 
     private fun togglePause() {
@@ -467,7 +535,8 @@ class PlayerActivity : ComponentActivity() {
 
     private fun restartWithNewSubSize(size: Int) {
         prefs.edit().putInt("subSize", size).apply()
-        val pos = player?.time ?: 0
+        commitSeek()
+        val pos = currentPosition()
         saveProgress(force = true)
         releasePlayer()
         createPlayer()
@@ -478,6 +547,8 @@ class PlayerActivity : ComponentActivity() {
     override fun onBackPressed() {
         when {
             menu != null -> menu = null
+            // Atrás antes de que el vídeo salte: se queda donde estaba.
+            seekTarget != null -> { cancelSeek(); seekOverlay = false }
             controlsVisible && error == null && playing -> controlsVisible = false
             else -> {
                 saveProgress(force = true)
@@ -489,6 +560,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         saverHandler.removeCallbacksAndMessages(null)
+        seekHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -501,8 +573,8 @@ class PlayerActivity : ComponentActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(30_000); return true }
-                KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-10_000); return true }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekKey(event, forward = true); return true }
+                KeyEvent.KEYCODE_MEDIA_REWIND -> { seekKey(event, forward = false); return true }
                 KeyEvent.KEYCODE_MENU -> { showControls(); menu = if (menu == null) "subs" else null; return true }
             }
             if (menu == "sync") {
@@ -522,11 +594,18 @@ class PlayerActivity : ComponentActivity() {
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showControls(); return true }
                 }
             }
+            if (!live && menu == null && (!controlsVisible || barFocused)) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { seekKey(event, forward = false); return true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { seekKey(event, forward = true); return true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        if (event.repeatCount == 0) { if (seekTarget != null) commitSeek() else togglePause() }
+                        return true
+                    }
+                }
+            }
             if (!controlsVisible && menu == null) {
                 when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { seekBy(-10_000); return true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { seekBy(30_000); return true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { togglePause(); return true }
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); return true }
                 }
             }
@@ -573,6 +652,13 @@ class PlayerActivity : ComponentActivity() {
             if (live && error != null && !controlsVisible) {
                 Text(error!!, color = Color(0xFFFF8A80), fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0xCC000000)).padding(16.dp))
             }
+            if (seekOverlay && !controlsVisible && menu == null && error == null) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+                        .padding(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 32.dp),
+                ) { TimeBar(focusable = false) }
+            }
             if (controlsVisible || (!live && error != null)) {
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -587,13 +673,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                     error?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp) }
                     if (!live) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(formatTime(timeMs), color = Color.White, fontSize = 13.sp)
-                            Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                ProgressLine(if (lengthMs > 0) timeMs.toFloat() / lengthMs else 0f)
-                            }
-                            Text(if (lengthMs > 0) "-" + formatTime(lengthMs - timeMs) else "--:--", color = Color.White, fontSize = 13.sp)
-                        }
+                        TimeBar(focusable = true)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -602,9 +682,9 @@ class PlayerActivity : ComponentActivity() {
                                 IconCircle(if (playing) PlayerIcon.Pause else PlayerIcon.Play, "Pausa", { togglePause() }, Modifier.focusRequester(playFocus), big = true)
                                 IconCircle(PlayerIcon.Next, "Canal siguiente", { switchChannel(1) })
                             } else {
-                                IconCircle(PlayerIcon.Rewind, "Retroceder 10 segundos", { seekBy(-10_000) })
+                                IconCircle(PlayerIcon.Rewind, "Retroceder 10 segundos", { seekBy(-Seek.BACK_MS) })
                                 IconCircle(if (playing) PlayerIcon.Pause else PlayerIcon.Play, "Pausa", { togglePause() }, Modifier.focusRequester(playFocus), big = true)
-                                IconCircle(PlayerIcon.Forward, "Avanzar 30 segundos", { seekBy(30_000) })
+                                IconCircle(PlayerIcon.Forward, "Avanzar 30 segundos", { seekBy(Seek.FORWARD_MS) })
                                 if (index + 1 < items.size) IconCircle(PlayerIcon.Next, "Siguiente episodio", {
                                     saveProgress(force = true)
                                     startItem(index + 1, 0)
@@ -617,6 +697,7 @@ class PlayerActivity : ComponentActivity() {
                                 SmallPill(if (fav) "★ Favorito" else "☆ Favorito") { showControls(); toggleFavorite(items[index].title) }
                                 SmallPill("Canales") { showControls(); menu = "channels" }
                             }
+                            if (!live) SmallPill("Saltar") { showControls(); menu = "jump" }
                             SmallPill("Audio") { showControls(); menu = "audio" }
                             SmallPill("Subtítulos") { showControls(); menu = "subs" }
                             SmallPill("Sincronizar") { showControls(); menu = "sync" }
@@ -628,9 +709,112 @@ class PlayerActivity : ComponentActivity() {
             when (val m = menu) {
                 null -> {}
                 "sync" -> SyncPanel()
+                "jump" -> JumpPanel()
                 "channels" -> ChannelMenu()
                 else -> TrackMenu(m)
             }
+        }
+    }
+
+    /** Tiempo, barra y lo que falta. Mientras se salta, enseña el punto de destino. */
+    @Composable
+    private fun TimeBar(focusable: Boolean) {
+        val target = seekTarget
+        val shown = target ?: timeMs
+        val fraction = if (lengthMs > 0) (shown.toFloat() / lengthMs).coerceIn(0f, 1f) else 0f
+        val active = barFocused || !focusable
+        if (focusable) DisposableEffect(Unit) { onDispose { barFocused = false } }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (target != null) {
+                val diff = target - timeMs
+                Text(
+                    "${formatTime(target)}   ${if (diff < 0) "−" else "+"}${formatTime(kotlin.math.abs(diff))}",
+                    color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(formatTime(shown), color = Color.White, fontSize = 13.sp)
+                Box(
+                    Modifier.weight(1f).padding(horizontal = 12.dp).height(22.dp)
+                        .then(if (focusable) Modifier.onFocusChanged { barFocused = it.isFocused }.focusable() else Modifier)
+                        .semantics { contentDescription = "Barra de tiempo" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ProgressLine(fraction)
+                    if (active) Canvas(Modifier.fillMaxSize()) {
+                        drawCircle(Color.White, radius = size.height * 0.36f, center = Offset(size.width * fraction, size.height / 2))
+                    }
+                }
+                Text(if (lengthMs > 0) "-" + formatTime((lengthMs - shown).coerceAtLeast(0)) else "--:--", color = Color.White, fontSize = 13.sp)
+            }
+        }
+    }
+
+    /** Saltos de 1, 5 y 10 minutos y teclado para ir a un minuto concreto. */
+    @Composable
+    private fun JumpPanel() {
+        val first = remember { FocusRequester() }
+        var typed by remember { mutableStateOf("") }
+        val ms = Seek.minuteToMs(typed, lengthMs)
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(24.dp).width(320.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color(0xF0141418)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Saltar", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(formatTime(seekTarget ?: timeMs) + if (lengthMs > 0) " de ${formatTime(lengthMs)}" else "", color = TextDim, fontSize = 13.sp)
+                for (sign in listOf(1, -1)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (min in listOf(1, 5, 10)) {
+                            PanelKey(
+                                (if (sign > 0) "+" else "−") + "$min min",
+                                if (sign > 0 && min == 1) Modifier.weight(1f).focusRequester(first) else Modifier.weight(1f),
+                            ) { seekBy(sign * min * 60_000L) }
+                        }
+                    }
+                }
+                Text("Ir al minuto", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    when {
+                        typed.isEmpty() -> "Escribe el minuto y pulsa Ir"
+                        ms == null -> "$typed: el vídeo dura ${formatTime(lengthMs)}"
+                        else -> "$typed  →  ${formatTime(ms)}"
+                    },
+                    color = if (typed.isNotEmpty() && ms == null) Color(0xFFFF8A80) else TextDim, fontSize = 14.sp,
+                )
+                for (row in listOf("123", "456", "789", "<0>")) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (key in row) {
+                            val label = when (key) { '<' -> "Borrar"; '>' -> "Ir"; else -> key.toString() }
+                            PanelKey(label, Modifier.weight(1f)) {
+                                when (key) {
+                                    '<' -> typed = typed.dropLast(1)
+                                    '>' -> if (ms != null) {
+                                        menu = null
+                                        controlsVisible = false
+                                        seekTo(ms, delayMs = 0)
+                                    }
+                                    else -> if (typed.length < 3) typed = (typed + key).trimStart('0').ifEmpty { "0" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
+    }
+
+    @Composable
+    private fun PanelKey(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+        FocusBox(onClick = onClick, focusedScale = 1.03f, modifier = modifier) { f ->
+            Text(
+                text, color = if (f) Color.Black else Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().background(if (f) Color.White else Color(0x22FFFFFF)).padding(vertical = 9.dp),
+            )
         }
     }
 
