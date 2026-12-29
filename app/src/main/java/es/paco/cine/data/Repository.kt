@@ -57,6 +57,74 @@ class Repository private constructor(private val context: Context) {
         save(configFile, c)
     }
 
+    // ---------- Torrents ----------
+
+    /** Avisa de que se ha guardado un vídeo en el disco (para actualizar la biblioteca). */
+    val torrentSaved = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    val torrents: TorrentManager by lazy {
+        TorrentManager(
+            dir = context.filesDir,
+            saveOn = { _config.value.torrentSave && _config.value.host.isNotBlank() },
+            upload = { files, item, _, role, progress ->
+                SmbSource(_config.value).saveVideo(files, item.name, item.videos.size, role, progress)
+            },
+            onSaved = { key, path ->
+                moveProgress(key, path)
+                torrentSaved.tryEmit(path)
+            },
+            onBusy = { busy -> es.paco.cine.TorrentService.set(context, busy) },
+        )
+    }
+
+    /** Lee los .torrent de la carpeta Torrents del disco. */
+    fun syncTorrents() {
+        val cfg = _config.value
+        if (cfg.host.isBlank()) return
+        val smb = SmbSource(cfg)
+        torrents.syncDisk(smb.torrentFiles()) { smb.readFile(it) }
+    }
+
+    /** Un vídeo de torrent ya guardado comparte el "por dónde voy" con el archivo del disco. */
+    private fun progressKey(path: String) =
+        if (TorrentManager.isTorrent(path)) torrents.state.value.saved[path] ?: path else path
+
+    @Synchronized
+    private fun moveProgress(from: String, to: String) {
+        val p = _progress.value[from] ?: return
+        _progress.value = _progress.value - from + (to to p)
+        save(progressFile, _progress.value)
+    }
+
+    // ---------- Borrar del disco ----------
+
+    /**
+     * Borra para siempre archivos del disco y los quita de la biblioteca. Quien lo llame tiene que haber
+     * pedido confirmación (ConfirmDialog). Lanza un error si el disco no deja borrar.
+     */
+    @Synchronized
+    fun deleteFromDisk(paths: List<String>) {
+        val smb = SmbSource(_config.value)
+        val gone = mutableSetOf<String>()
+        try {
+            for (p in paths) {
+                require(!Drive.isDrive(p) && !TorrentManager.isTorrent(p)) { "Solo se pueden borrar archivos del disco" }
+                smb.delete(p)
+                gone += p
+            }
+        } finally {
+            val l = _library.value
+            val lib = l.copy(
+                movies = l.movies.filter { it.path !in gone },
+                shows = l.shows.map { s -> s.copy(episodes = s.episodes.filter { it.path !in gone }) }.filter { it.episodes.isNotEmpty() },
+                photos = l.photos.filter { it.path !in gone },
+            )
+            if (lib != l) { _library.value = lib; save(libraryFile, lib) }
+            _progress.value = _progress.value - gone
+            save(progressFile, _progress.value)
+        }
+    }
+
     // ---------- Progress ----------
 
     @Synchronized
@@ -64,7 +132,7 @@ class Repository private constructor(private val context: Context) {
         if (durationMs <= 0) return
         val watched = positionMs > durationMs * 0.92 || durationMs - positionMs < 180_000 && positionMs > durationMs / 2
         val p = Progress(if (watched) 0 else positionMs, durationMs, watched, System.currentTimeMillis())
-        _progress.value = _progress.value + (path to p)
+        _progress.value = _progress.value + (progressKey(path) to p)
         save(progressFile, _progress.value)
     }
 
@@ -155,6 +223,7 @@ class Repository private constructor(private val context: Context) {
                 if (useDrive) runCatching { SmbSource(cfg).scan { onStatus("Leyendo: $it") } }.getOrDefault(emptyList())
                 else SmbSource(cfg).scan { onStatus("Leyendo: $it") }
             }
+            if (cfg.host.isNotBlank()) runCatching { syncTorrents() }
             val (driveFiles, driveIds) = if (useDrive) {
                 onStatus("Leyendo Google Drive…")
                 runCatching { Drive.scan(cfg) { onStatus(it) } }.getOrElse { onStatus("Drive: ${it.message}"); emptyList<FoundFile>() to emptyMap() }

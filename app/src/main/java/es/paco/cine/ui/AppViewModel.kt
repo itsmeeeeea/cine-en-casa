@@ -48,7 +48,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val stack = _stack.asStateFlow()
 
     enum class Tab { MiTv, Directo, Radio, Camaras }
-    enum class SubTab { Inicio, Series, Peliculas, Album }
+    enum class SubTab { Inicio, Series, Peliculas, Album, Torrents }
     val tab = MutableStateFlow(Tab.MiTv)
     val subTab = MutableStateFlow(SubTab.Inicio)
 
@@ -75,6 +75,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val foundCameras = _foundCameras.asStateFlow()
 
     init {
+        // Seguir con las descargas que quedaron a medias y meter en la biblioteca lo que se vaya guardando.
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.torrents
+            repo.torrentSaved.collect {
+                while (_busy.value) kotlinx.coroutines.delay(1000)
+                withContext(Dispatchers.Main) { rescan() }
+                kotlinx.coroutines.delay(2000)
+            }
+        }
         viewModelScope.launch {
             while (true) {
                 refreshExtras()
@@ -317,6 +326,80 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _status.value = "Ajustes guardados desde el móvil"
     }
 
+    // ---------- Torrents ----------
+
+    val torrents get() = repo.torrents
+
+    init {
+        // Lo que se manda desde la página /torrent del móvil.
+        phoneServer.onTorrent = { bytes, dest ->
+            val t = repo.torrents.addFile(bytes, dest)
+            "Añadido: ${t.name} (${t.videos.size} " + (if (t.videos.size == 1) "vídeo)" else "vídeos)")
+        }
+        phoneServer.onMagnet = { link, dest ->
+            val t = repo.torrents.addMagnet(link, dest)
+            if (t.pending) "Añadido: ${t.name}. La tele está buscando su contenido." else "Ese torrent ya estaba: ${t.name}"
+        }
+    }
+
+    /** Mira si hay .torrent nuevos en el disco (al entrar en Torrents). */
+    fun refreshTorrents() {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { repo.syncTorrents() } }
+    }
+
+    /** Reproduce un vídeo de un torrent: del disco si ya está guardado; si no, mientras se descarga. */
+    fun playTorrent(ctx: android.content.Context, item: es.paco.cine.data.TorrentItem, video: es.paco.cine.data.TorrentVideo) {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                val key = es.paco.cine.data.TorrentManager.key(item.id, video.path)
+                torrents.state.value.saved[key]?.let { path ->
+                    // Si el disco no responde no se sabe: se intenta desde el disco igualmente.
+                    if (runCatching { es.paco.cine.data.SmbSource(config.value).exists(path) }.getOrDefault(true).not()) torrents.forgetSaved(key)
+                }
+                if (key !in torrents.state.value.saved) {
+                    torrents.prepare(key)?.let { why -> _status.value = why; return@withContext null }
+                }
+                // Los siguientes vídeos del torrent (capítulos) van detrás.
+                item.videos.drop(item.videos.indexOf(video).coerceAtLeast(0)).map { v -> torrentPlayable(item, v) }
+            } ?: return@launch
+            val start = progress.value[list.first().path]?.takeIf { it.inProgress }?.positionMs ?: 0
+            es.paco.cine.player.PlayerActivity.start(ctx, list, start)
+        }
+    }
+
+    private fun torrentPlayable(item: es.paco.cine.data.TorrentItem, v: es.paco.cine.data.TorrentVideo): es.paco.cine.data.Playable {
+        val key = es.paco.cine.data.TorrentManager.key(item.id, v.path)
+        val path = torrents.state.value.saved[key] ?: key
+        val segs = v.path.split('/')
+        val ep = if (torrents.destOf(item) == "series") es.paco.cine.data.NameParser.parseEpisode(segs) else null
+        val movie = es.paco.cine.data.NameParser.parseMovie(segs)
+        return es.paco.cine.data.Playable(
+            path, ep?.show ?: movie.title.ifBlank { item.name },
+            if (ep != null) "T${ep.season} · E${ep.episode}" else movie.year?.toString().orEmpty(),
+            // Al copiarlo al disco los subtítulos van al lado y libVLC los encuentra por el nombre.
+            if (path == key) v.subs.map { es.paco.cine.data.TorrentManager.key(item.id, it) } else emptyList(),
+            season = ep?.season, episode = ep?.episode, year = movie.year,
+        )
+    }
+
+    /** Borra del disco un vídeo guardado (ya confirmado). */
+    fun deleteTorrentVideo(key: String) {
+        val path = torrents.state.value.saved[key] ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            _status.value = runCatching { repo.deleteFromDisk(listOf(path)); torrents.forgetSaved(key) }
+                .fold({ "Borrado del disco" }, { "No se ha podido borrar: ${it.message}" })
+        }
+    }
+
+    /** Quita un torrent de la lista (ya confirmado); si era un archivo del disco, borra ese .torrent. */
+    fun removeTorrent(item: es.paco.cine.data.TorrentItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { if (item.diskPath.isNotBlank()) es.paco.cine.data.SmbSource(config.value).delete(item.diskPath) }
+                .onSuccess { torrents.remove(item.id) }
+                .onFailure { _status.value = "No se ha podido borrar el .torrent del disco: ${it.message}" }
+        }
+    }
+
     override fun onCleared() {
         phoneServer.stop()
         super.onCleared()
@@ -340,6 +423,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             when (role) {
                 "movies" -> it.copy(movieDirs = l)
                 "series" -> it.copy(seriesDirs = l)
+                "torrents" -> it.copy(torrentDirs = l)
                 else -> it.copy(albumDirs = l)
             }
         }

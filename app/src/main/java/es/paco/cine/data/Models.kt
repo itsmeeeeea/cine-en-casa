@@ -132,6 +132,9 @@ data class ServerConfig(
     val movieDirs: List<String> = emptyList(),
     val seriesDirs: List<String> = emptyList(),
     val albumDirs: List<String> = emptyList(),
+    val torrentDirs: List<String> = emptyList(),
+    /** Al terminar de descargar un torrent, copiarlo al disco (Películas o Series). */
+    val torrentSave: Boolean = true,
 )
 
 /** Something that can be played: a movie or an episode. */

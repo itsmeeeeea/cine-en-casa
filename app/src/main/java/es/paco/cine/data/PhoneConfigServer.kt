@@ -18,6 +18,9 @@ class PhoneConfigServer(
     /** Si la tele está en "Corregir", el título que se está corrigiendo (sale arriba en la página). */
     @Volatile var fixTarget: String? = null
     val port = 8080
+    /** Torrents mandados desde el móvil: (contenido, "movies"/"series"/null) → texto de respuesta. */
+    @Volatile var onTorrent: ((ByteArray, String?) -> String)? = null
+    @Volatile var onMagnet: ((String, String?) -> String)? = null
 
     fun address(): String? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()
@@ -59,6 +62,7 @@ class PhoneConfigServer(
         val header = headerBytes.toString()
         val requestLine = header.lineSequence().firstOrNull().orEmpty()
         val length = Regex("(?i)content-length:\\s*(\\d+)").find(header)?.groupValues?.get(1)?.toInt() ?: 0
+        if (requestLine.substringAfter(' ').startsWith("/torrent")) { torrent(socket, input, requestLine, length); return }
         var saved = false
         if (requestLine.startsWith("POST") && length in 1..200_000) {
             val body = ByteArray(length)
@@ -81,6 +85,55 @@ class PhoneConfigServer(
         out.write(html)
         out.flush()
     }
+
+    private fun respond(socket: Socket, code: String, type: String, text: String) {
+        val b = text.toByteArray(Charsets.UTF_8)
+        val out = socket.getOutputStream()
+        out.write("HTTP/1.1 $code\r\nContent-Type: $type; charset=utf-8\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray())
+        out.write(b)
+        out.flush()
+    }
+
+    /** /torrent: página para pegar un magnet o subir un .torrent; los envíos llegan en crudo. */
+    private fun torrent(socket: Socket, input: java.io.InputStream, requestLine: String, length: Int) {
+        if (!requestLine.startsWith("POST")) { respond(socket, "200 OK", "text/html", torrentPage()); return }
+        val target = requestLine.split(' ')[1]
+        val dest = Regex("dest=(movies|series)").find(target)?.groupValues?.get(1)
+        val r = runCatching {
+            require(length in 1..10_000_000) { "El archivo está vacío o es demasiado grande" }
+            val body = ByteArray(length)
+            var read = 0
+            while (read < length) {
+                val n = input.read(body, read, length - read)
+                if (n < 0) error("El envío se ha cortado")
+                read += n
+            }
+            if (target.startsWith("/torrent/magnet")) onMagnet!!(String(body, Charsets.UTF_8), dest) else onTorrent!!(body, dest)
+        }
+        respond(socket, if (r.isSuccess) "200 OK" else "400 Bad Request", "text/plain", r.getOrElse { it.message ?: "No se ha podido añadir" })
+    }
+
+    private fun torrentPage(): String = """
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITTV · Torrents</title>
+<style>body{font-family:system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:20px;max-width:560px}
+label{display:block;margin:20px 0 6px;color:#bbb;font-size:14px}textarea,input,select{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:8px;border:1px solid #444;background:#111;color:#fff}
+button{margin-top:12px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#e50914;color:#fff}
+#r{padding:12px;border-radius:8px;margin-top:20px;display:none}small{color:#888}a{color:#9ad}</style></head><body>
+<h2>Añadir torrent</h2>
+<label for="d">Guardar en</label><select id="d"><option value="">Que lo decida KITTV</option><option value="movies">Películas</option><option value="series">Series</option></select>
+<label for="m">Enlace magnet</label><textarea id="m" rows="4" placeholder="magnet:?xt=..."></textarea>
+<button onclick="send('/torrent/magnet',document.getElementById('m').value.trim())">Añadir enlace</button>
+<label for="f">O un archivo .torrent</label><input id="f" type="file">
+<button onclick="var f=document.getElementById('f').files[0];f?send('/torrent/file',f):say('Elige antes un archivo',0)">Añadir archivo</button>
+<div id="r" role="status"></div>
+<p><small>Usa solo contenido libre o del que tengas derechos. Mientras se descarga, tu dirección IP es visible para quienes comparten el archivo.</small></p>
+<script>
+function say(t,ok){var r=document.getElementById('r');r.style.display='block';r.style.background=ok?'#1b5e20':'#7f1d1d';r.textContent=t}
+function send(u,b){if(!b){say('Pega antes un enlace',0);return}
+fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok);if(x.ok)document.getElementById('m').value=''})}).catch(function(){say('La tele no responde. Deja abierta la pantalla Torrents.',0)})}
+</script></body></html>
+"""
 
     private fun fixSection(): String {
         val t = fixTarget ?: return ""

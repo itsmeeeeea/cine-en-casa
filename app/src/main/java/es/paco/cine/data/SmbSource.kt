@@ -5,6 +5,7 @@ import jcifs.config.PropertyConfiguration
 import jcifs.context.BaseContext
 import jcifs.smb.NtlmPasswordAuthenticator
 import jcifs.smb.SmbFile
+import java.io.File
 import java.util.Properties
 
 data class FoundFile(val path: String, val segments: List<String>, val size: Long, val modified: Long)
@@ -15,6 +16,27 @@ class SmbSource(private val config: ServerConfig) {
     private val context: CIFSContext by lazy { buildContext(config.user, config.password) }
 
     companion object {
+        private fun safe(s: String) = NameParser.printable(s.replace(Regex("""[\\/:*?"<>|]"""), " ")).trim('.', ' ').ifBlank { "Vídeo" }
+
+        /** Carpetas (dentro de la sección) y nombre sin extensión con que se guarda un vídeo de un torrent. */
+        fun placeFor(inside: String, torrentName: String, videosInTorrent: Int, role: String): Pair<List<String>, String> {
+            val segs = inside.split('/')
+            val original = safe(NameParser.baseName(segs.last()))
+            if (role == "series") {
+                val ep = NameParser.parseEpisode(segs)
+                val seasonInName = Regex("""(?i)\b(?:temporada|season|temp|s)[ ._-]*(\d{1,2})\b""")
+                val folderSeason = (segs.dropLast(1) + torrentName).firstNotNullOfOrNull { seasonInName.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+                val show = ep?.show ?: NameParser.clean(seasonInName.replace(NameParser.baseNameIfVideo(torrentName), " "))
+                val season = ep?.season ?: NameParser.seasonEpisode(original, folderSeason).first
+                return listOf(safe(show.ifBlank { torrentName }), "Temporada %02d".format(season)) to original
+            }
+            // Varias películas en un torrent: todas en su carpeta, con su nombre.
+            if (videosInTorrent > 1) return listOf(safe(torrentName)) to original
+            val info = NameParser.parseMovie(segs)
+            val title = safe(info.title.ifBlank { original }) + (info.year?.let { " ($it)" } ?: "")
+            return listOf(title) to title
+        }
+
         private val HIDDEN_SHARES = setOf("IPC$", "print$", "ADMIN$")
 
         fun buildContext(user: String, password: String): CIFSContext {
@@ -76,6 +98,7 @@ class SmbSource(private val config: ServerConfig) {
                         n in setOf("peliculas", "pelis", "movies", "cine") -> "movies"
                         n in setOf("series", "series tv") -> "series"
                         n == "album" || n == "albumes" -> "album"
+                        n == "torrent" || n == "torrents" -> "torrents"
                         else -> null
                     } ?: continue
                     found.getOrPut(role) { mutableListOf() } += "$share/$t"
@@ -87,6 +110,7 @@ class SmbSource(private val config: ServerConfig) {
             "movies" to config.movieDirs.ifEmpty { auto["movies"].orEmpty() },
             "series" to config.seriesDirs.ifEmpty { auto["series"].orEmpty() },
             "album" to config.albumDirs.ifEmpty { auto["album"].orEmpty() },
+            "torrents" to config.torrentDirs.ifEmpty { auto["torrents"].orEmpty() },
         )
     }
 
@@ -97,7 +121,7 @@ class SmbSource(private val config: ServerConfig) {
      */
     fun scan(onProgress: (String) -> Unit): List<FoundFile> {
         val out = mutableListOf<FoundFile>()
-        val dirs = sectionDirs()
+        val dirs = sectionDirs() - "torrents"
         if (dirs.values.all { it.isEmpty() }) {
             for (share in config.shares) {
                 walk(SmbFile("smb://${config.host}/$share/", context), listOf(share), 0, out, onProgress, dropFirst = 1)
@@ -113,6 +137,133 @@ class SmbSource(private val config: ServerConfig) {
             for (i in before until out.size) out[i] = out[i].copy(segments = listOf(canonical.getValue(role)) + out[i].segments)
         }
         return out
+    }
+
+    /**
+     * Archivos .torrent de la carpeta Torrents (o la elegida en Ajustes), con sus subcarpetas.
+     * Si el disco falla lanza el error, para no confundirlo con una carpeta vacía.
+     */
+    fun torrentFiles(): List<FoundFile> {
+        // Comprobar que se llega al disco: sectionDirs() devuelve listas vacías si no.
+        if (config.torrentDirs.isEmpty()) config.shares.forEach { listDirs(it) }
+        val out = mutableListOf<FoundFile>()
+        fun walkTorrents(dir: SmbFile, path: String, depth: Int) {
+            for (f in dir.listFiles()) {
+                val name = f.name.trimEnd('/')
+                if (name.startsWith(".") || name.startsWith("$")) continue
+                if (f.isDirectory) { if (depth < 4) walkTorrents(f, "$path/$name", depth + 1) }
+                else if (name.endsWith(".torrent", true) && f.length() in 1..10_000_000) {
+                    out += FoundFile("$path/$name", "$path/$name".split('/'), f.length(), f.lastModified())
+                }
+            }
+        }
+        for (d in sectionDirs().getValue("torrents").distinct()) walkTorrents(file("$d/"), d, 0)
+        return out
+    }
+
+    // ---------- Escribir en el disco ----------
+
+    private fun file(path: String) = SmbFile("smb://${config.host}/$path", context)
+
+    /**
+     * Guarda en Películas o Series un vídeo descargado (y sus subtítulos), con la estructura que
+     * espera la biblioteca. Se escribe con un nombre provisional y se renombra al acabar, para que
+     * nunca quede en la biblioteca un vídeo a medias. Devuelve la ruta del vídeo en el disco.
+     *
+     * [files]: archivo local → ruta dentro del torrent; el primero es el vídeo.
+     */
+    fun saveVideo(files: List<Pair<File, String>>, torrentName: String, videosInTorrent: Int, role: String, progress: (Float) -> Unit): String {
+        check(config.host.isNotBlank()) { "no hay ningún disco configurado" }
+        val (video, inside) = files.first()
+        val section = sectionDirs().getValue(role).firstOrNull()
+            ?: "${config.shares.firstOrNull() ?: error("no hay ninguna carpeta del disco elegida")}/${if (role == "series") "Series" else "Películas"}"
+        val (folders, base) = placeFor(inside, torrentName, videosInTorrent, role)
+
+        var dir = section
+        ensureDir(dir)
+        for (f in folders) {
+            // Reutilizar la carpeta de la serie aunque cambien mayúsculas o tildes.
+            val same = listDirs(dir).firstOrNull { NameParser.normalize(it) == NameParser.normalize(f) }
+            dir = "$dir/${same ?: f}"
+            ensureDir(dir)
+        }
+        val ext = NameParser.ext(inside)
+        val size = video.length()
+        var name = base
+        var n = 2
+        while (true) {
+            val f = file("$dir/$name.$ext")
+            if (!f.exists()) break
+            if (f.length() == size) return "$dir/$name.$ext" // Ya estaba guardado.
+            name = "$base (${n++})"
+        }
+        val free = runCatching { file("$dir/").diskFreeSpace }.getOrDefault(Long.MAX_VALUE)
+        check(free > size) { "el disco no tiene sitio" }
+        copyTo(video, "$dir/$name.$ext", progress)
+        for ((sub, subPath) in files.drop(1)) runCatching {
+            // "película.es.srt": conservar el idioma si el subtítulo lo lleva en el nombre.
+            val lang = NameParser.baseName(subPath).substringAfterLast('.', "").takeIf { it.length in 2..8 && it.all(Char::isLetter) }
+            copyTo(sub, "$dir/$name" + (lang?.let { ".$it" } ?: "") + "." + NameParser.ext(subPath)) {}
+        }
+        return "$dir/$name.$ext"
+    }
+
+    private fun ensureDir(path: String) {
+        val d = file("$path/")
+        if (!d.exists()) d.mkdir()
+    }
+
+    private fun copyTo(src: File, dest: String, progress: (Float) -> Unit) {
+        val part = file("$dest.parte")
+        val total = src.length().coerceAtLeast(1)
+        try {
+            src.inputStream().use { input ->
+                part.outputStream.use { out ->
+                    val buf = ByteArray(256 * 1024)
+                    var done = 0L
+                    var shown = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (done - shown > 5_000_000) { shown = done; progress(done.toFloat() / total) }
+                    }
+                }
+            }
+            check(file("$dest.parte").length() == src.length()) { "la copia no está completa" }
+            part.renameTo(file(dest))
+        } catch (e: Exception) {
+            runCatching { file("$dest.parte").delete() }
+            throw e
+        }
+    }
+
+    fun exists(path: String): Boolean = file(path).exists()
+
+    fun readFile(path: String): ByteArray = file(path).inputStream.use { it.readBytes() }
+
+    /**
+     * Borra del disco un archivo y los subtítulos que llevan su mismo nombre, y las carpetas que se
+     * queden vacías (nunca las de Películas, Series o Álbum). No se puede deshacer: quien
+     * lo llame tiene que haber pedido confirmación antes.
+     */
+    fun delete(path: String) {
+        val f = file(path)
+        if (f.exists()) f.delete()
+        var dir = path.substringBeforeLast('/')
+        if (NameParser.isVideo(path.substringAfterLast('/'))) runCatching {
+            val base = NameParser.baseName(path.substringAfterLast('/'))
+            file("$dir/").listFiles()
+                .filter { val n = it.name; NameParser.isSub(n) && (NameParser.baseName(n) == base || n.startsWith("$base.")) }
+                .forEach { s -> runCatching { s.delete() } }
+        }
+        val keep = sectionDirs().values.flatten().toSet()
+        while (dir.count { it == '/' } >= 2 && dir !in keep && keep.any { dir.startsWith("$it/") }) {
+            val empty = runCatching { file("$dir/").listFiles().isEmpty() }.getOrDefault(false)
+            if (!empty || runCatching { file("$dir/").delete() }.isFailure) break
+            dir = dir.substringBeforeLast('/')
+        }
     }
 
     private fun walk(dir: SmbFile, segs: List<String>, depth: Int, out: MutableList<FoundFile>, onProgress: (String) -> Unit, dropFirst: Int) {
@@ -146,8 +297,11 @@ fun smbUrl(config: ServerConfig, path: String): String {
 }
 
 /** URL para el reproductor: el disco (smb://) o Google Drive (a través del proxy local). */
-fun mediaUrl(config: ServerConfig, path: String): String =
-    if (Drive.isDrive(path)) Drive.url({ config }, path) ?: "" else smbUrl(config, path)
+fun mediaUrl(config: ServerConfig, path: String): String = when {
+    Drive.isDrive(path) -> Drive.url({ config }, path) ?: ""
+    TorrentManager.isTorrent(path) -> TorrentManager.current?.url(path) ?: ""
+    else -> smbUrl(config, path)
+}
 
 /** Abre un archivo del disco o de Drive para leerlo (fotos del Álbum). */
 fun openSmb(config: ServerConfig, path: String): java.io.InputStream {

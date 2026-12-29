@@ -169,7 +169,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val first = remember { FocusRequester() }
     val phoneUrl = remember { vm.phoneServer.address() }
     var sections by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
-    LaunchedEffect(cfg.host, cfg.shares, cfg.movieDirs, cfg.seriesDirs, cfg.albumDirs) { sections = vm.sectionDirs() }
+    LaunchedEffect(cfg.host, cfg.shares, cfg.movieDirs, cfg.seriesDirs, cfg.albumDirs, cfg.torrentDirs) { sections = vm.sectionDirs() }
     DisposableEffect(Unit) {
         vm.phoneServer.start()
         vm.checkTmdb()
@@ -273,8 +273,8 @@ fun SettingsScreen(vm: AppViewModel) {
         if (cfg.host.isNotBlank()) {
             item { SettingsHeader("Carpetas de la biblioteca") }
             item { Text("Solo se leen estas carpetas al actualizar la biblioteca.", color = TextDim, fontSize = 14.sp) }
-            items(listOf("movies" to "Películas", "series" to "Series", "album" to "Álbum"), key = { "dir:" + it.first }) { (role, label) ->
-                val chosen = when (role) { "movies" -> cfg.movieDirs; "series" -> cfg.seriesDirs; else -> cfg.albumDirs }
+            items(listOf("movies" to "Películas", "series" to "Series", "album" to "Álbum", "torrents" to "Torrents"), key = { "dir:" + it.first }) { (role, label) ->
+                val chosen = when (role) { "movies" -> cfg.movieDirs; "series" -> cfg.seriesDirs; "torrents" -> cfg.torrentDirs; else -> cfg.albumDirs }
                 val shown = chosen.ifEmpty { sections[role].orEmpty() }
                 SettingRow(label) {
                     Pill("Cambiar", onClick = { vm.navigate(Screen.FolderPick(role)) })
@@ -282,6 +282,15 @@ fun SettingsScreen(vm: AppViewModel) {
                         (if (shown.isEmpty()) "ninguna" else shown.joinToString(", ")) + if (chosen.isEmpty()) "  (automática)" else "",
                         color = Color.White, fontSize = 15.sp,
                     )
+                }
+            }
+        }
+        if (cfg.host.isNotBlank()) {
+            item {
+                SettingRow("Guardar torrents") {
+                    listOf(true to "En el disco, al terminar", false to "No guardar").forEach { (v, l) ->
+                        Pill(l, selected = cfg.torrentSave == v, onClick = { vm.update { it.copy(torrentSave = v) } })
+                    }
                 }
             }
         }
@@ -434,7 +443,7 @@ fun FixMatchScreen(vm: AppViewModel, isShow: Boolean, id: String, initialQuery: 
  */
 @Composable
 fun FolderPickScreen(vm: AppViewModel, role: String) {
-    val label = when (role) { "movies" -> "Películas"; "series" -> "Series"; else -> "Álbum" }
+    val label = when (role) { "movies" -> "Películas"; "series" -> "Series"; "torrents" -> "Torrents"; else -> "Álbum" }
     var path by remember { mutableStateOf("") }
     var dirs by remember { mutableStateOf<List<String>?>(null) }
     val first = remember { FocusRequester() }

@@ -73,6 +73,9 @@ dependencies {
     implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("org.codelibs:jcifs:2.1.40")
     implementation("com.google.zxing:core:3.5.3")
+    // Torrents (libtorrent); solo la versión del Fire Stick (ARM de 32 bits)
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
     // Radio: Media3 deja leer el sonido para el visualizador de ondas
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")

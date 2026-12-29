@@ -200,7 +200,7 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
 fun SubTabs(vm: AppViewModel) {
     val sub by vm.subTab.collectAsState()
     PillGroup(Modifier.padding(start = 56.dp, top = 14.dp)) {
-        listOf(AppViewModel.SubTab.Inicio to "Inicio", AppViewModel.SubTab.Series to "Series", AppViewModel.SubTab.Peliculas to "Películas", AppViewModel.SubTab.Album to "Álbum").forEach { (t, label) ->
+        listOf(AppViewModel.SubTab.Inicio to "Inicio", AppViewModel.SubTab.Series to "Series", AppViewModel.SubTab.Peliculas to "Películas", AppViewModel.SubTab.Album to "Álbum", AppViewModel.SubTab.Torrents to "Torrents").forEach { (t, label) ->
             GroupTab(label, selected = sub == t, onClick = { vm.subTab.value = t }, small = true)
         }
         GroupTab("Buscar", selected = false, onClick = { vm.navigate(Screen.Search) }, small = true)
@@ -222,6 +222,7 @@ fun HomeScreen(vm: AppViewModel, listState: LazyListState) {
                     AppViewModel.SubTab.Series -> PosterGrid(vm, shows = true)
                     AppViewModel.SubTab.Peliculas -> PosterGrid(vm, shows = false)
                     AppViewModel.SubTab.Album -> AlbumGrid(vm)
+                    AppViewModel.SubTab.Torrents -> TorrentsContent(vm)
                 }
             }
             AppViewModel.Tab.Directo -> LiveContent(vm)

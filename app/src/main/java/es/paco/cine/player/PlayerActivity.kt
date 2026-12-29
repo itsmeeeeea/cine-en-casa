@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -201,6 +202,7 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
         saveProgress(force = true)
         pendingSeek = player?.time?.takeIf { it > 0 } ?: pendingSeek
+        es.paco.cine.data.TorrentManager.current?.stopPlaying()
         releasePlayer()
         radio?.release()
         radio = null
@@ -286,7 +288,7 @@ class PlayerActivity : ComponentActivity() {
                 media.addOption(":rtsp-pwd=" + Uri.decode(info.substringAfter(':', "")))
             }
         }
-        if (item.url == null && !es.paco.cine.data.Drive.isDrive(item.path) && cfg.user.isNotBlank()) {
+        if (item.url == null && !es.paco.cine.data.Drive.isDrive(item.path) && !es.paco.cine.data.TorrentManager.isTorrent(item.path) && cfg.user.isNotBlank()) {
             media.addOption(":smb-user=${cfg.user}")
             media.addOption(":smb-pwd=${cfg.password}")
         }
@@ -396,6 +398,7 @@ class PlayerActivity : ComponentActivity() {
                     }.start()
                 } else {
                     error = if (live) "No se puede ver \"${item.title}\" ahora mismo. Pulsa ▲ o ▼ para cambiar."
+                    else if (es.paco.cine.data.TorrentManager.isTorrent(item.path)) es.paco.cine.data.TorrentManager.current?.lastError ?: "No se puede reproducir este vídeo del torrent."
                     else "No se puede reproducir este archivo. Comprueba que el disco sigue conectado al router."
                 }
             }
@@ -558,7 +561,8 @@ class PlayerActivity : ComponentActivity() {
             if (item.path.startsWith("radio:")) RadioVisual(item)
             if (saver < 0 && !item.path.startsWith("radio:")) es.paco.cine.ui.ChannelBug(repo.config.value.bug)
             if (buffering && error == null) {
-                Text("Cargando…", color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(14.dp))
+                val live = es.paco.cine.data.TorrentManager.current?.takeIf { es.paco.cine.data.TorrentManager.isTorrent(item.path) }?.live?.collectAsState()?.value?.get(item.path)
+                Text(if (live != null) "Descargando… ${live.text}" else "Cargando…", color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(14.dp))
             }
             toast?.let {
                 Text(it, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.TopStart).padding(28.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xCC000000)).padding(horizontal = 14.dp, vertical = 10.dp))

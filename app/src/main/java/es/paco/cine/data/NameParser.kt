@@ -24,6 +24,7 @@ object NameParser {
 
     fun ext(name: String) = name.substringAfterLast('.', "").lowercase()
     fun baseName(name: String) = name.substringBeforeLast('.')
+    fun baseNameIfVideo(name: String) = if (ext(name) in VIDEO_EXT) baseName(name) else name
     fun isVideo(name: String) = ext(name) in VIDEO_EXT && !name.startsWith(".")
     fun isSub(name: String) = ext(name) in SUB_EXT
     fun isImage(name: String) = ext(name) in IMG_EXT && !name.startsWith(".")
