@@ -44,6 +44,8 @@ data class TorrentItem(
     val id: String,
     val name: String,
     val videos: List<TorrentVideo> = emptyList(),
+    /** «Título (Año)» para guardarlo, si se conoce (catálogo). Vacío: se deduce del archivo. */
+    val saveAs: String = "",
     val addedAt: Long = 0,
     val magnet: String = "",
     /** Ruta del .torrent en el disco; vacío = añadido desde el móvil. */
@@ -202,6 +204,9 @@ class TorrentManager(
     fun knownDest(item: TorrentItem): String? =
         _state.value.dest[item.id] ?: NameParser.guessRole(item.name, item.videos.map { it.path })
 
+    /** Nombre con el que se guardará en Películas. */
+    fun setSaveAs(id: String, name: String) = edit { s -> s.copy(items = s.items.map { if (it.id == id) it.copy(saveAs = name) else it }) }
+
     fun setDest(id: String, role: String) = edit { it.copy(dest = it.dest + (id to role)) }
 
     // ---------- Añadir y quitar ----------
@@ -260,6 +265,7 @@ class TorrentManager(
             // Si ya estaba añadido desde el móvil, sigue siendo suyo.
             diskPath = if (prev != null && !prev.pending) prev.diskPath else diskPath,
             diskModified = diskModified,
+            saveAs = prev?.saveAs.orEmpty(),
             magnet = magnet.ifBlank { prev?.magnet.orEmpty() },
             addedAt = if (diskModified > 0) diskModified else prev?.addedAt ?: parsed.addedAt,
         )

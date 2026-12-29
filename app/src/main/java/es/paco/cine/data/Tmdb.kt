@@ -39,14 +39,14 @@ class Tmdb(private val key: String) {
 
     fun checkKey(): Boolean = get("configuration") != null
 
-    data class SearchResult(val id: Int, val title: String, val year: Int?, val poster: String?, val overview: String)
+    data class SearchResult(val id: Int, val title: String, val year: Int?, val poster: String?, val overview: String, val original: String = "", val backdrop: String? = null)
 
     fun searchMovies(query: String, year: Int? = null): List<SearchResult> {
         val params = mutableMapOf("query" to query, "include_adult" to "false")
         if (year != null) params["year"] = year.toString()
         val json = get("search/movie", params) ?: return emptyList()
         return json.optJSONArray("results").objects().map {
-            SearchResult(it.getInt("id"), it.optString("title"), it.optString("release_date").take(4).toIntOrNull(), it.optStr("poster_path"), it.optString("overview"))
+            SearchResult(it.getInt("id"), it.optString("title"), it.optString("release_date").take(4).toIntOrNull(), it.optStr("poster_path"), it.optString("overview"), it.optString("original_title"), it.optStr("backdrop_path"))
         }
     }
 
@@ -55,8 +55,17 @@ class Tmdb(private val key: String) {
         if (year != null) params["first_air_date_year"] = year.toString()
         val json = get("search/tv", params) ?: return emptyList()
         return json.optJSONArray("results").objects().map {
-            SearchResult(it.getInt("id"), it.optString("name"), it.optString("first_air_date").take(4).toIntOrNull(), it.optStr("poster_path"), it.optString("overview"))
+            SearchResult(it.getInt("id"), it.optString("name"), it.optString("first_air_date").take(4).toIntOrNull(), it.optStr("poster_path"), it.optString("overview"), it.optString("original_name"), it.optStr("backdrop_path"))
         }
+    }
+
+    /** Ficha de una película solo si es claramente la misma: mismo título y año (con uno de margen). */
+    fun sameMovie(title: String, year: Int?): SearchResult? {
+        val k = TorrentSearch.titleKey(title)
+        fun ok(r: SearchResult) = (TorrentSearch.titleKey(r.original) == k || TorrentSearch.titleKey(r.title) == k) &&
+            r.year != null && (if (year != null) kotlin.math.abs(r.year - year) <= 1 else r.year < 1978)
+        val q = TorrentSearch.cleanTitle(title)
+        return searchMovies(q, year).firstOrNull(::ok) ?: searchMovies(q).firstOrNull(::ok)
     }
 
     fun findMovie(title: String, year: Int?): Int? {

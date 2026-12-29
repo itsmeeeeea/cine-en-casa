@@ -26,6 +26,8 @@ sealed interface Screen {
     data object Settings : Screen
     data object TorrentSearch : Screen
     data object TorrentSources : Screen
+    data object Catalog : Screen
+    data class CatalogDetail(val item: es.paco.cine.data.FoundTorrent) : Screen
     /** Elegir la carpeta del disco de una sección: "movies", "series" o "album". */
     data class FolderPick(val role: String) : Screen
     data class FixMatch(val isShow: Boolean, val id: String, val query: String) : Screen
@@ -38,6 +40,19 @@ data class TorrentSearchState(
     val results: List<es.paco.cine.data.FoundTorrent> = emptyList(),
     val errors: Map<String, String> = emptyMap(),
     /** Resultado (enlace) → "Añadiendo…", "Añadido…" o el fallo. */
+    val added: Map<String, String> = emptyMap(),
+)
+
+/** Catálogo de dominio público: lo cargado de un género. */
+data class CatalogState(
+    val genre: String = "todo",
+    val items: List<es.paco.cine.data.FoundTorrent> = emptyList(),
+    /** Última página cargada. */
+    val page: Int = 0,
+    val loading: Boolean = false,
+    val end: Boolean = false,
+    val error: String? = null,
+    /** Película → qué está pasando con ella ("Añadiendo…"). */
     val added: Map<String, String> = emptyMap(),
 )
 
@@ -414,6 +429,109 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Catálogo ----------
+
+    private val _catalog = MutableStateFlow(CatalogState())
+    val catalog = _catalog.asStateFlow()
+    /** Ficha de TMDB de cada película (null: no tiene o no es seguro que sea la misma). */
+    private val _films = MutableStateFlow<Map<String, es.paco.cine.data.Tmdb.SearchResult?>>(emptyMap())
+    val films = _films.asStateFlow()
+    private val _filmTexts = MutableStateFlow<Map<String, String>>(emptyMap())
+    val filmTexts = _filmTexts.asStateFlow()
+    val catalogGrid = androidx.compose.foundation.lazy.grid.LazyGridState()
+    var catalogFocus: String? = null
+    private var catalogJob: kotlinx.coroutines.Job? = null
+    private val filmsAsked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val filmSlots = kotlinx.coroutines.sync.Semaphore(4)
+
+    fun openGenre(key: String) {
+        catalogJob?.cancel()
+        catalogFocus = null
+        _catalog.update { CatalogState(genre = key, added = it.added) }
+        viewModelScope.launch { runCatching { catalogGrid.scrollToItem(0) } }
+        moreCatalog()
+    }
+
+    /** Carga la página siguiente (o repite la que falló). */
+    fun moreCatalog() {
+        val s = _catalog.value
+        if (s.loading || s.end) return
+        val g = es.paco.cine.data.TorrentSearch.genres.firstOrNull { it.key == s.genre } ?: return
+        _catalog.update { it.copy(loading = true, error = null) }
+        catalogJob = viewModelScope.launch {
+            var page = s.page
+            var more = true
+            val fresh = mutableListOf<es.paco.cine.data.FoundTorrent>()
+            var fail: Throwable? = null
+            // El filtro puede dejar una página casi vacía: seguir hasta tener algo que enseñar.
+            while (more && fail == null && fresh.size < 24 && page < s.page + 4) {
+                val r = withContext(Dispatchers.IO) { runCatching { es.paco.cine.data.TorrentSearch.browse(g, page + 1) } }
+                r.onSuccess { (l, m) -> page++; more = m; fresh += l }.onFailure { fail = it }
+            }
+            _catalog.update { c ->
+                val key = { f: es.paco.cine.data.FoundTorrent -> es.paco.cine.data.TorrentSearch.titleKey(f.title) + "|" + (f.year ?: "") }
+                c.copy(
+                    items = (c.items + fresh).distinctBy(key).distinctBy { it.id }, page = page, loading = false, end = !more,
+                    error = fail?.let { es.paco.cine.data.TorrentSearch.why(it) },
+                )
+            }
+        }
+    }
+
+    /** Busca la ficha en español de una película del catálogo (una vez). */
+    fun loadFilm(f: es.paco.cine.data.FoundTorrent) {
+        if (!filmsAsked.add(f.id)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            filmSlots.acquire()
+            val r = try { runCatching { if (repo.tmdbKey.isBlank()) null else Tmdb(repo.tmdbKey).sameMovie(f.title, f.year) }.getOrNull() } finally { filmSlots.release() }
+            _films.update { it + (f.id to r) }
+        }
+    }
+
+    fun loadArchiveText(f: es.paco.cine.data.FoundTorrent) {
+        if (f.id in _filmTexts.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val t = es.paco.cine.data.TorrentSearch.archiveText(f.id)
+            _filmTexts.update { it + (f.id to t) }
+        }
+    }
+
+    /** Añade una película del catálogo y la pone a descargar o a reproducirse. */
+    fun openCatalogItem(ctx: android.content.Context, f: es.paco.cine.data.FoundTorrent, watch: Boolean) {
+        fun mark(t: String) = _catalog.update { it.copy(added = it.added + (f.id to t)) }
+        if (_catalog.value.added[f.id] == "Preparando…") return
+        mark("Preparando…")
+        val series = _catalog.value.genre == "series"
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (_, bytes) = es.paco.cine.data.TorrentSearch.open(f)
+                    val t = torrents.addFile(bytes!!, if (series) "series" else "movies")
+                    val film = _films.value[f.id]
+                    val year = film?.year ?: f.year
+                    if (!series) torrents.setSaveAs(t.id, (film?.title ?: es.paco.cine.data.TorrentSearch.cleanTitle(f.title)) + (year?.let { " ($it)" } ?: ""))
+                    torrents.item(t.id) ?: t
+                }
+            }
+            val t = r.getOrElse { mark("No se ha podido abrir: " + es.paco.cine.data.TorrentSearch.why(it)); return@launch }
+            val v = es.paco.cine.data.TorrentSearch.best(t.videos)
+            when {
+                t.videos.isEmpty() -> mark("Este torrent no tiene vídeos.")
+                v == null -> {
+                    // Trae vídeos distintos (partes, capítulos): que los elija en la lista.
+                    torrents.setSaveAs(t.id, "")
+                    mark("Trae ${t.videos.size} vídeos distintos. Elígelos en KITTV → Torrents.")
+                }
+                watch -> { mark("Se está descargando mientras la ves. Está en KITTV → Torrents."); playTorrent(ctx, t, v) }
+                config.value.torrentSave && config.value.host.isNotBlank() -> {
+                    torrents.enqueue(es.paco.cine.data.TorrentManager.key(t.id, v.path))
+                    mark("Descargando. Puedes seguirla en KITTV → Torrents.")
+                }
+                else -> mark("Añadida a KITTV → Torrents. No se guarda porque en Ajustes está puesto «No guardar» o falta el disco.")
+            }
+        }
+    }
+
     /** Comprueba y guarda una fuente propia. Devuelve si se ha guardado y el texto para el usuario. */
     suspend fun addTorrentSource(url: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -459,7 +577,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val path = torrents.state.value.saved[key] ?: key
         val segs = v.path.split('/')
         val ep = if (torrents.destOf(item) == "series") es.paco.cine.data.NameParser.parseEpisode(segs) else null
-        val movie = es.paco.cine.data.NameParser.parseMovie(segs)
+        val movie = es.paco.cine.data.NameParser.parseMovie(if (item.saveAs.isNotBlank()) listOf(item.saveAs + ".mkv") else segs)
         return es.paco.cine.data.Playable(
             path, ep?.show ?: movie.title.ifBlank { item.name },
             if (ep != null) "T${ep.season} · E${ep.episode}" else movie.year?.toString().orEmpty(),

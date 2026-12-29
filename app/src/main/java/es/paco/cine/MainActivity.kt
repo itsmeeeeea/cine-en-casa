@@ -121,6 +121,8 @@ class MainActivity : ComponentActivity() {
                         Screen.Settings -> SettingsScreen(vm)
                         is Screen.FixMatch -> FixMatchScreen(vm, s.isShow, s.id, s.query)
                         Screen.TorrentSearch -> es.paco.cine.ui.TorrentSearchScreen(vm)
+                        Screen.Catalog -> es.paco.cine.ui.CatalogScreen(vm)
+                        is Screen.CatalogDetail -> es.paco.cine.ui.CatalogDetailScreen(vm, s.item)
                         Screen.TorrentSources -> es.paco.cine.ui.TorrentSourcesScreen(vm)
                         is Screen.FolderPick -> FolderPickScreen(vm, s.role)
                     }

@@ -21,7 +21,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 data class TorrentSource(val name: String, val url: String)
 
 /** Un resultado. [link] es un magnet, un .torrent o (Public Domain Torrents) la ficha de la película. */
-data class FoundTorrent(val title: String, val detail: String, val source: String, val link: String, val seeds: Int? = null)
+data class FoundTorrent(val title: String, val detail: String, val source: String, val link: String, val seeds: Int? = null, val id: String = "", val year: Int? = null)
 
 /** Buscador de torrents: dos fuentes de cine libre de serie y las que añada el usuario. */
 object TorrentSearch {
@@ -49,6 +49,62 @@ object TorrentSearch {
 
     // ---------- Internet Archive ----------
 
+    /** Géneros del catálogo: nombre y qué se pide a Internet Archive. */
+    class Genre(val key: String, val label: String, val query: String)
+    private const val FILMS = "collection:(feature_films OR silent_films)"
+    val genres = listOf(
+        Genre("todo", "Todo", FILMS),
+        Genre("terror", "Terror y ciencia ficción", "(collection:SciFi_Horror OR ($FILMS AND subject:(horror OR \"sci-fi\" OR \"science fiction\")))"),
+        Genre("comedia", "Comedia", "(collection:Comedy_Films OR ($FILMS AND subject:comedy))"),
+        Genre("negro", "Cine negro", "(collection:Film_Noir OR ($FILMS AND subject:(noir OR crime OR mystery)))"),
+        Genre("oeste", "Oeste", "$FILMS AND subject:(western OR westerns)"),
+        Genre("drama", "Drama", "$FILMS AND subject:drama"),
+        Genre("mudo", "Cine mudo", "(collection:silent_films OR ($FILMS AND subject:silent))"),
+        Genre("dibujos", "Dibujos", "collection:classic_cartoons"),
+        Genre("series", "Series clásicas", "collection:classic_tv"),
+        Genre("documental", "Documentales", "collection:prelinger"),
+    )
+    const val PAGE = 100
+
+    /** Una página del catálogo de un género, de lo más visto a lo menos. El segundo valor: hay más. */
+    fun browse(g: Genre, page: Int): Pair<List<FoundTorrent>, Boolean> {
+        val license = if (g.key == "documental") "" else " AND licenseurl:*publicdomain*"
+        val docs = ask("mediatype:movies AND format:\"Archive BitTorrent\" AND ${g.query}$license", PAGE, page)
+        return parseArchive(docs, catalog = true) to (count(docs) == PAGE)
+    }
+
+    private fun ask(query: String, rows: Int, page: Int): String {
+        val fields = listOf("identifier", "title", "year", "item_size", "licenseurl", "collection", "subject").joinToString("") { "&fl%5B%5D=$it" }
+        return String(get("https://archive.org/advancedsearch.php?q=${enc(query)}$fields&sort%5B%5D=${enc("downloads desc")}&rows=$rows&page=$page&output=json").body, Charsets.UTF_8)
+    }
+    private fun docs(json: String): JsonArray = runCatching { Json.parseToJsonElement(json).jsonObject["response"]!!.jsonObject["docs"]!!.jsonArray }
+        .getOrElse { error("Internet Archive no responde bien ahora. Prueba dentro de un rato") }
+    private fun count(json: String) = docs(json).size
+
+    /** Título sin adornos, para buscar su ficha y no repetir copias de la misma película. */
+    fun cleanTitle(t: String): String = NameParser.parseTitleYear(t.replace(Regex("[\"“”]"), "").substringBefore(" / ")).title
+        .replace(Regex("\\([^)]*\\)"), " ").replace(Regex("\\s+"), " ").trim().ifBlank { t }
+    fun titleKey(t: String) = NameParser.normalize(cleanTitle(t)).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().removePrefix("the ")
+
+    /** Resumen que da Internet Archive (en inglés), si no hay ficha de TMDB. */
+    fun archiveText(id: String): String = runCatching {
+        val r = Json.parseToJsonElement(String(get("https://archive.org/metadata/$id/metadata/description").body, Charsets.UTF_8)).jsonObject["result"]
+        unescape(r.texts().firstOrNull().orEmpty().replace(Regex("(?s)<[^>]*>"), " ")).replace(Regex("\\s+"), " ").trim()
+    }.getOrDefault("")
+
+    /**
+     * El vídeo que conviene de un torrent con la misma película en varios formatos, o null si trae
+     * vídeos distintos y tiene que elegir la persona.
+     */
+    fun best(videos: List<TorrentVideo>): TorrentVideo? {
+        if (videos.isEmpty()) return null
+        fun low(v: TorrentVideo) = Regex("(?i)(_512kb|\\.ia)\\.\\w+$").containsMatchIn(v.path)
+        val titles = videos.map { NameParser.normalize(NameParser.baseName(it.path.substringAfterLast('/')).replace(Regex("(?i)(_512kb|\\.ia|_edit)$"), "")) }.distinct()
+        if (titles.size > 1) return null
+        return videos.filter { it.path.endsWith(".mp4", true) && !low(it) }.maxByOrNull { it.size }
+            ?: videos.filter { !low(it) && !it.path.endsWith(".ogv", true) }.maxByOrNull { it.size } ?: videos.maxByOrNull { it.size }
+    }
+
     /**
      * Allí cualquiera sube vídeos y marca la licencia que quiere, así que solo se miran las
      * colecciones de cine clásico y se descarta lo que no parezca de dominio público ([isFree]).
@@ -57,14 +113,14 @@ object TorrentSearch {
         val w = words(q).ifEmpty { return emptyList() }.joinToString(" AND ")
         val query = "mediatype:movies AND format:\"Archive BitTorrent\" AND (title:($w) OR subject:($w)) AND " +
             "(collection:prelinger OR (collection:(feature_films OR silent_films OR classic_cartoons) AND licenseurl:*publicdomain*))"
-        val fields = listOf("identifier", "title", "year", "item_size", "licenseurl", "collection").joinToString("") { "&fl%5B%5D=$it" }
-        val url = "https://archive.org/advancedsearch.php?q=${enc(query)}$fields&sort%5B%5D=${enc("downloads desc")}&rows=150&page=1&output=json"
-        return parseArchive(String(get(url).body, Charsets.UTF_8))
+        return parseArchive(ask(query, 150, 1))
     }
 
-    fun parseArchive(json: String): List<FoundTorrent> {
-        val docs = Json.parseToJsonElement(json).jsonObject["response"]!!.jsonObject["docs"]!!.jsonArray
-        return docs.mapNotNull { d ->
+    private val adult = Regex("(?i)\\b(sexploitation|nudis[tm]s?|nudie|nudity|erotic[ao]?|softcore|hardcore|porn\\w*|sex|striptease|burlesque)\\b")
+
+    /** [catalog]: sin copias repetidas ni cine para adultos (se ve en la tele de casa). */
+    fun parseArchive(json: String, catalog: Boolean = false): List<FoundTorrent> {
+        return docs(json).mapNotNull { d ->
             val o = d.jsonObject
             val id = o["identifier"].texts().firstOrNull() ?: return@mapNotNull null
             val title = o["title"].texts().firstOrNull() ?: id
@@ -73,12 +129,14 @@ object TorrentSearch {
             // Los elementos retirados se quedan en unos pocos KB.
             if (size in 1 until 3_000_000) return@mapNotNull null
             if (!isFree(year, o["licenseurl"].texts().firstOrNull().orEmpty(), o["collection"].texts())) return@mapNotNull null
+            if (catalog && (adult.containsMatchIn(title) || o["subject"].texts().any { adult.containsMatchIn(it) })) return@mapNotNull null
             FoundTorrent(
                 NameParser.printable(title),
                 listOfNotNull(year?.toString(), if (size > 0) TorrentManager.size(size) + " en total" else null).joinToString(" · "),
                 "Internet Archive", "https://archive.org/download/$id/${id}_archive.torrent",
+                id = id, year = year,
             )
-        }
+        }.let { l -> if (catalog) l.distinctBy { titleKey(it.title) + "|" + (it.year ?: "") } else l }
     }
 
     /**

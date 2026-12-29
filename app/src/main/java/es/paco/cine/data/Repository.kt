@@ -67,7 +67,7 @@ class Repository private constructor(private val context: Context) {
             dir = context.filesDir,
             saveOn = { _config.value.torrentSave && _config.value.host.isNotBlank() },
             upload = { files, item, _, role, progress ->
-                SmbSource(_config.value).saveVideo(files, item.name, item.videos.size, role, progress)
+                SmbSource(_config.value).saveVideo(files, item.name, item.videos.size, role, item.saveAs, progress)
             },
             onSaved = { key, path ->
                 moveProgress(key, path)

@@ -20,7 +20,8 @@ class SmbSource(private val config: ServerConfig) {
         private fun safe(s: String) = NameParser.printable(s.replace(Regex("""[\\/:*?"<>|]"""), " ")).trim('.', ' ').ifBlank { "Vídeo" }
 
         /** Carpetas (dentro de la sección) y nombre sin extensión con que se guarda un vídeo de un torrent. */
-        fun placeFor(inside: String, torrentName: String, videosInTorrent: Int, role: String): Pair<List<String>, String> {
+        fun placeFor(inside: String, torrentName: String, videosInTorrent: Int, role: String, saveAs: String = ""): Pair<List<String>, String> {
+            if (role != "series" && saveAs.isNotBlank()) return safe(saveAs).let { listOf(it) to it }
             val segs = inside.split('/')
             val original = safe(NameParser.baseName(segs.last()))
             if (role == "series") {
@@ -177,11 +178,11 @@ class SmbSource(private val config: ServerConfig) {
      *
      * [files]: archivo local → ruta dentro del torrent; el primero es el vídeo.
      */
-    fun saveVideo(files: List<Pair<File, String>>, torrentName: String, videosInTorrent: Int, role: String, progress: (Float) -> Unit): String {
+    fun saveVideo(files: List<Pair<File, String>>, torrentName: String, videosInTorrent: Int, role: String, saveAs: String = "", progress: (Float) -> Unit): String {
         check(config.host.isNotBlank()) { "no hay ningún disco configurado" }
         val (video, inside) = files.first()
         val size = video.length()
-        val (dir, name, same) = place(inside, torrentName, videosInTorrent, role, size)
+        val (dir, name, same) = place(inside, torrentName, videosInTorrent, role, size, saveAs)
         val ext = NameParser.ext(inside)
         if (same) return "$dir/$name.$ext" // Ya estaba guardado.
         copyTo(video, "$dir/$name.$ext", progress)
@@ -202,9 +203,9 @@ class SmbSource(private val config: ServerConfig) {
     fun saveDir(role: String): String = sectionDirs().getValue(role).firstOrNull()
         ?: "${config.shares.firstOrNull() ?: error("no hay ninguna carpeta del disco elegida")}/${if (role == "series") "Series" else "Películas"}"
 
-    private fun place(inside: String, torrentName: String, videosInTorrent: Int, role: String, size: Long): Triple<String, String, Boolean> {
+    private fun place(inside: String, torrentName: String, videosInTorrent: Int, role: String, size: Long, saveAs: String): Triple<String, String, Boolean> {
         val section = saveDir(role)
-        val (folders, base) = placeFor(inside, torrentName, videosInTorrent, role)
+        val (folders, base) = placeFor(inside, torrentName, videosInTorrent, role, saveAs)
 
         var dir = section
         ensureDir(dir)
@@ -234,7 +235,7 @@ class SmbSource(private val config: ServerConfig) {
             check(config.host.isNotBlank()) { "no hay ningún disco configurado" }
             val reuse = part.isNotBlank() && file(part).exists()
             val path = if (reuse) part else {
-                val (dir, name, _) = place(video.path, item.name, item.videos.size, role, -1)
+                val (dir, name, _) = place(video.path, item.name, item.videos.size, role, -1, item.saveAs)
                 "$dir/$name.${NameParser.ext(video.path)}.parte"
             }
             val raf = SmbRandomAccessFile(file(path), "rw")
