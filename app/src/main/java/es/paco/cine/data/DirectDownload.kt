@@ -145,6 +145,15 @@ class DirectDownload(
             for (i in (e.offset / pieceLen).toInt()..((e.offset + e.size - 1) / pieceLen).toInt()) prios[i] = Priority.TOP_PRIORITY
         }
         for (i in first..last) if (has(i)) prios[i] = Priority.IGNORE
+        // Pedir ya los primeros: si al conectar no se pide nada, los demás usuarios creen que está
+        // todo descargado y cortan (y no dejan volver hasta pasado un minuto).
+        val usable = dir.usableSpace
+        val room = if (usable > 400_000_000L) WINDOW else WINDOW / 4
+        val window = (room / pieceLen).toInt().coerceAtLeast(4)
+        for (i in order(head)) {
+            if (asked.size >= window) break
+            if (!has(i) && asked.add(i)) prios[i] = Priority.DEFAULT
+        }
         params.savePath = dir.path
         params.filePriorities(Array(layout.files.size) { i ->
             when (layout.files[i].path) { video.path -> Priority.DEFAULT; in video.subs -> Priority.TOP_PRIORITY; else -> Priority.IGNORE }
@@ -172,9 +181,6 @@ class DirectDownload(
         t.resume()
 
         val buf = ByteArray(pieceLen.toInt())
-        val usable = dir.usableSpace
-        val room = if (usable > 400_000_000L) WINDOW else WINDOW / 4
-        val window = (room / pieceLen).toInt().coerceAtLeast(4)
         val maxStuck = (usable - 2 * room - 50_000_000L).coerceIn(room, maxOf(room, maxPile))
         var drainUntil = 0L
         var lastHead = -2
@@ -214,12 +220,13 @@ class DirectDownload(
                 continue
             }
             val hd = head
-            val jumped = hd != lastHead && hd >= 0 && (hd < lastHead || hd > lastHead + 2)
+            val jumped = hd != lastHead && hd >= 0 && (lastHead < 0 || hd < lastHead || hd > lastHead + 2)
             lastHead = hd
             // Si ha saltado a otro punto, lo pedido para otro sitio se suelta (después de pedir lo nuevo).
             val old = if (jumped) asked.filter { it !in hd..hd + window && it != last } else emptyList()
             asked.removeAll(old.toSet())
             var n = 0
+            if (jumped) for (i in (hd..minOf(hd + 12, last)) + last) if (i in asked) { t.piecePriority(i, Priority.SIX); t.setPieceDeadline(i, 300 * n++) }
             for (i in order(hd)) {
                 if (asked.size >= window) break
                 if (has(i) || !asked.add(i)) continue
