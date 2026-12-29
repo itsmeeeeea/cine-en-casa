@@ -135,6 +135,8 @@ data class ServerConfig(
     val torrentDirs: List<String> = emptyList(),
     /** Al terminar de descargar un torrent, copiarlo al disco (Películas o Series). */
     val torrentSave: Boolean = true,
+    /** Escribirlo en el disco según llega, sin que tenga que caber en el Fire Stick. */
+    val torrentDirect: Boolean = true,
 )
 
 /** Something that can be played: a movie or an episode. */

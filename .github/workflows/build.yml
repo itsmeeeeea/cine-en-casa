@@ -32,7 +32,9 @@ jobs:
           set -e
           cp app/build/outputs/apk/release/app-release.apk cine.apk
           # Sin esta librería los torrents no funcionan: mejor fallar aquí que en la tele.
-          unzip -l cine.apk | grep -q lib/armeabi-v7a/libtorrent4j.so || { echo "::error::Falta libtorrent4j.so en la APK"; exit 1; }
+          for l in libtorrent4j libkittvpunch; do
+            unzip -l cine.apk | grep "lib/armeabi-v7a/$l.so" || { echo "::error::Falta $l.so en la APK"; exit 1; }
+          done
       - name: Publicar versión
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2

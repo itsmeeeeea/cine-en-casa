@@ -5,6 +5,7 @@ import jcifs.config.PropertyConfiguration
 import jcifs.context.BaseContext
 import jcifs.smb.NtlmPasswordAuthenticator
 import jcifs.smb.SmbFile
+import jcifs.smb.SmbRandomAccessFile
 import java.io.File
 import java.util.Properties
 
@@ -175,6 +176,25 @@ class SmbSource(private val config: ServerConfig) {
     fun saveVideo(files: List<Pair<File, String>>, torrentName: String, videosInTorrent: Int, role: String, progress: (Float) -> Unit): String {
         check(config.host.isNotBlank()) { "no hay ningún disco configurado" }
         val (video, inside) = files.first()
+        val size = video.length()
+        val (dir, name, same) = place(inside, torrentName, videosInTorrent, role, size)
+        val ext = NameParser.ext(inside)
+        if (same) return "$dir/$name.$ext" // Ya estaba guardado.
+        copyTo(video, "$dir/$name.$ext", progress)
+        copySubs(files.drop(1), "$dir/$name")
+        return "$dir/$name.$ext"
+    }
+
+    private fun copySubs(subs: List<Pair<File, String>>, base: String) {
+        for ((sub, subPath) in subs) runCatching {
+            // "película.es.srt": conservar el idioma si el subtítulo lo lleva en el nombre.
+            val lang = NameParser.baseName(subPath).substringAfterLast('.', "").takeIf { it.length in 2..8 && it.all(Char::isLetter) }
+            copyTo(sub, base + (lang?.let { ".$it" } ?: "") + "." + NameParser.ext(subPath)) {}
+        }
+    }
+
+    /** Carpeta (creándola) y nombre sin extensión para un vídeo; el tercer valor dice si ya está guardado. */
+    private fun place(inside: String, torrentName: String, videosInTorrent: Int, role: String, size: Long): Triple<String, String, Boolean> {
         val section = sectionDirs().getValue(role).firstOrNull()
             ?: "${config.shares.firstOrNull() ?: error("no hay ninguna carpeta del disco elegida")}/${if (role == "series") "Series" else "Películas"}"
         val (folders, base) = placeFor(inside, torrentName, videosInTorrent, role)
@@ -188,24 +208,56 @@ class SmbSource(private val config: ServerConfig) {
             ensureDir(dir)
         }
         val ext = NameParser.ext(inside)
-        val size = video.length()
         var name = base
         var n = 2
         while (true) {
             val f = file("$dir/$name.$ext")
             if (!f.exists()) break
-            if (f.length() == size) return "$dir/$name.$ext" // Ya estaba guardado.
+            if (f.length() == size) return Triple(dir, name, true)
             name = "$base (${n++})"
         }
         val free = runCatching { file("$dir/").diskFreeSpace }.getOrDefault(Long.MAX_VALUE)
         check(free > size) { "el disco no tiene sitio" }
-        copyTo(video, "$dir/$name.$ext", progress)
-        for ((sub, subPath) in files.drop(1)) runCatching {
-            // "película.es.srt": conservar el idioma si el subtítulo lo lleva en el nombre.
-            val lang = NameParser.baseName(subPath).substringAfterLast('.', "").takeIf { it.length in 2..8 && it.all(Char::isLetter) }
-            copyTo(sub, "$dir/$name" + (lang?.let { ".$it" } ?: "") + "." + NameParser.ext(subPath)) {}
+        return Triple(dir, name, false)
+    }
+
+    /** Para la descarga directa de torrents. */
+    val direct = object : DirectStore {
+        override fun open(item: TorrentItem, video: TorrentVideo, role: String, part: String): DirectFile {
+            check(config.host.isNotBlank()) { "no hay ningún disco configurado" }
+            val reuse = part.isNotBlank() && file(part).exists()
+            val path = if (reuse) part else {
+                val (dir, name, _) = place(video.path, item.name, item.videos.size, role, -1)
+                "$dir/$name.${NameParser.ext(video.path)}.parte"
+            }
+            val raf = SmbRandomAccessFile(file(path), "rw")
+            return object : DirectFile {
+                override val part = path
+                override val fresh = !reuse
+                override fun write(pos: Long, buf: ByteArray, len: Int) { raf.seek(pos); raf.write(buf, 0, len) }
+                override fun close() = raf.close()
+            }
         }
-        return "$dir/$name.$ext"
+
+        override fun reader(part: String): DirectReader {
+            val raf = SmbRandomAccessFile(file(part), "r")
+            return object : DirectReader {
+                override fun read(pos: Long, buf: ByteArray, len: Int): Int { raf.seek(pos); return raf.read(buf, 0, len) }
+                override fun close() = raf.close()
+            }
+        }
+
+        override fun finish(part: String, subs: List<Pair<File, String>>): String {
+            val final = part.removeSuffix(".parte")
+            // Si se cortó justo al renombrar, ya tiene su nombre.
+            if (file(part).exists()) file(part).renameTo(file(final)) else check(file(final).exists()) { "el archivo ya no está en el disco" }
+            copySubs(subs, NameParser.baseName(final))
+            return final
+        }
+
+        override fun discard(part: String) {
+            if (part.endsWith(".parte") && file(part).exists()) file(part).delete()
+        }
     }
 
     private fun ensureDir(path: String) {

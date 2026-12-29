@@ -288,9 +288,9 @@ fun SettingsScreen(vm: AppViewModel) {
         if (cfg.host.isNotBlank()) {
             item {
                 SettingRow("Guardar torrents") {
-                    listOf(true to "En el disco, al terminar", false to "No guardar").forEach { (v, l) ->
-                        Pill(l, selected = cfg.torrentSave == v, onClick = { vm.update { it.copy(torrentSave = v) } })
-                    }
+                    Pill("Directo al disco", selected = cfg.torrentSave && cfg.torrentDirect, onClick = { vm.update { it.copy(torrentSave = true, torrentDirect = true) } })
+                    Pill("Primero en el Fire Stick", selected = cfg.torrentSave && !cfg.torrentDirect, onClick = { vm.update { it.copy(torrentSave = true, torrentDirect = false) } })
+                    Pill("No guardar", selected = !cfg.torrentSave, onClick = { vm.update { it.copy(torrentSave = false) } })
                 }
             }
         }

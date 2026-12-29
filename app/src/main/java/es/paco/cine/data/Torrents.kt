@@ -19,6 +19,7 @@ import org.libtorrent4j.swig.add_torrent_params
 import org.libtorrent4j.swig.byte_vector
 import org.libtorrent4j.swig.error_code
 import org.libtorrent4j.swig.libtorrent
+import org.libtorrent4j.swig.settings_pack
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.InetAddress
@@ -52,7 +53,12 @@ data class TorrentItem(
 
 /** Un vídeo que se está descargando (o esperando a copiarse al disco). */
 @Serializable
-data class TorrentJob(val id: String, val path: String, val done: Boolean = false, val paused: Boolean = false) {
+data class TorrentJob(val id: String, val path: String, val done: Boolean = false, val paused: Boolean = false,
+    /** Va directamente al disco, a trozos, sin guardarse antes en el Fire Stick. */
+    val direct: Boolean = false,
+    /** Archivo «.parte» del disco (solo en las directas). */
+    val part: String = "",
+) {
     val key: String get() = TorrentManager.key(id, path)
 }
 
@@ -65,6 +71,13 @@ data class TorrentState(
     /** Torrent → "movies" o "series" (lo elegido a mano; si no, se deduce del nombre). */
     val dest: Map<String, String> = emptyMap(),
 )
+
+class FileEntry(val path: String, val size: Long, val offset: Long, val pad: Boolean)
+
+/** Datos de un torrent copiados a Kotlin. */
+class Layout(val hash: String, val name: String, val pieceLen: Long, val pieces: Int, val files: List<FileEntry>) {
+    fun index(path: String) = files.indexOfFirst { it.path == path }.also { check(it >= 0) { "El vídeo ya no está en el torrent" } }
+}
 
 /** Estado en vivo de una descarga, para pintarlo en la tele. */
 data class TorrentLive(val text: String, val fraction: Float = 0f, val error: Boolean = false)
@@ -89,6 +102,10 @@ class TorrentManager(
     private val onBusy: (Boolean) -> Unit = {},
     /** Borra archivos temporales de esta carpeta (las pruebas lo sustituyen). */
     private val wipe: (File) -> Unit = { it.deleteRecursively() },
+    /** Descargar directamente al disco (Ajustes). */
+    private val directOn: () -> Boolean = { false },
+    private val store: DirectStore? = null,
+    private val free: (File, Long, Long) -> Boolean = Punch::free,
 ) {
     companion object {
         const val PREFIX = "torrent/"
@@ -101,6 +118,12 @@ class TorrentManager(
 
         fun isTorrent(path: String) = path.startsWith(PREFIX)
         fun key(id: String, path: String) = "$PREFIX$id/$path"
+        /** Motivo de un fallo del disco, en claro. */
+        fun reason(e: Throwable): String = when {
+            e.message?.contains("denied", true) == true -> "el disco no deja escribir a KITTV"
+            e is java.io.IOException -> "el disco no responde (${e.message})"
+            else -> e.message ?: e.javaClass.simpleName
+        }
         fun size(bytes: Long): String =
             if (bytes >= 1_000_000_000) String.format(java.util.Locale("es"), "%.1f GB", bytes / 1e9) else "${bytes / 1_000_000} MB"
     }
@@ -137,7 +160,7 @@ class TorrentManager(
         timer.execute {
             // Lo que quedó de otra vez y no se va a guardar, fuera.
             if (!saveOn()) edit { it.copy(jobs = emptyList()) }
-            val keep = _state.value.jobs.map { it.id }.toSet()
+            val keep = _state.value.jobs.filter { !it.direct }.map { it.id }.toSet()
             tmpDir.listFiles()?.filter { it.name !in keep }?.forEach { wipe(it) }
         }
         timer.scheduleWithFixedDelay({ runCatching { pump() } }, 1, 1, TimeUnit.SECONDS)
@@ -187,13 +210,6 @@ class TorrentManager(
         return p
     }
 
-    private class FileEntry(val path: String, val size: Long, val offset: Long, val pad: Boolean)
-
-    /** Datos del torrent copiados a Kotlin. */
-    private class Layout(val hash: String, val name: String, val pieceLen: Long, val files: List<FileEntry>) {
-        fun index(path: String) = files.indexOfFirst { it.path == path }.also { check(it >= 0) { "El vídeo ya no está en el torrent" } }
-    }
-
     /**
      * Copia lo que hace falta del torrent. Los objetos de libtorrent apuntan a memoria que se libera
      * con [p] (y cerraban la app de golpe si se usaban después), así que no se guarda ninguno.
@@ -202,7 +218,7 @@ class TorrentManager(
         val ti = checkNotNull(AddTorrentParams(p).torrentInfo) { "No es un archivo .torrent válido" }
         val fs = ti.files()
         val l = Layout(
-            ti.infoHash().toHex(), ti.name(), ti.pieceLength().toLong(),
+            ti.infoHash().toHex(), ti.name(), ti.pieceLength().toLong(), ti.numPieces(),
             (0 until fs.numFiles()).map { FileEntry(fs.filePath(it), fs.fileSize(it), fs.fileOffset(it), fs.padFileAt(it)) },
         )
         // Usar p aquí impide que el recolector lo libere mientras se leía lo de arriba.
@@ -336,9 +352,12 @@ class TorrentManager(
 
     /** Quita un torrent de la lista y borra lo descargado en el Fire Stick (lo guardado en el disco no se toca). */
     fun remove(id: String) {
+        val parts = _state.value.jobs.filter { it.id == id && it.direct }
         edit { s ->
             s.copy(items = s.items.filter { it.id != id }, jobs = s.jobs.filter { it.id != id }, dest = s.dest - id, saved = s.saved.filterKeys { !it.startsWith("$PREFIX$id/") })
         }
+        val gone = parts
+        timer.execute { gone.forEach { dropDirect(it) } }
         wipe(File(torrentDir, "$id.torrent"))
         _live.value.keys.filter { it == id || it.startsWith("$PREFIX$id/") }.forEach { show(it, null) }
         timer.execute { closeHandle(id) }
@@ -346,9 +365,10 @@ class TorrentManager(
 
     /** Cancela la descarga de un vídeo y borra lo que hubiera en el Fire Stick. */
     fun cancel(key: String) {
+        val job = _state.value.jobs.firstOrNull { it.key == key }
         edit { s -> s.copy(jobs = s.jobs.filter { it.key != key }) }
         show(key, null)
-        timer.execute { dropData(key) }
+        timer.execute { if (job?.direct == true) dropDirect(job) else dropData(key) }
     }
 
     // ---------- Lista de descargas ----------
@@ -357,7 +377,7 @@ class TorrentManager(
     fun enqueue(key: String) {
         val (item, video) = find(key) ?: return
         retryAt.remove(key)
-        edit { s -> if (s.jobs.any { it.key == key }) s else s.copy(jobs = s.jobs + TorrentJob(item.id, video.path)) }
+        edit { s -> if (s.jobs.any { it.key == key }) s else s.copy(jobs = s.jobs + TorrentJob(item.id, video.path, direct = canDirect())) }
     }
 
     fun setPaused(key: String, paused: Boolean) {
@@ -385,6 +405,8 @@ class TorrentManager(
             .activeDownloads(2)
             .uploadRateLimit(256 * 1024)
             .alertQueueSize(500)
+            // No soltar a los demás en los ratos en que no se les pide nada (tardaría un minuto en volver).
+            .setBoolean(settings_pack.bool_types.close_redundant_connections.swigValue(), false)
         val s = SessionManager(false)
         // Lectura y escritura normales: el modo por defecto (mmap) cambia el control de errores de
         // memoria del sistema y puede cerrar la app de golpe.
@@ -393,7 +415,122 @@ class TorrentManager(
         s
     }
 
+    // ---------- Descarga directa al disco ----------
+
+    /** Sesión aparte que no comparte: lo que llega se libera enseguida y no se podría volver a leer. */
+    private var directSession: SessionManager? = null
+    @Volatile private var direct: DirectDownload? = null
+    @Volatile private var directKey: String? = null
+    private val directLock = Any()
+
+    /** Este Fire Stick sabe liberar espacio a trozos (se comprueba una vez). */
+    private val canPunch by lazy {
+        val f = File(tmpDir, "prueba-${System.nanoTime()}")
+        runCatching { f.writeBytes(ByteArray(64 * 1024)); free(f, 0, 32 * 1024) }.getOrDefault(false).also { wipe(f) }
+    }
+    private fun canDirect() = saveOn() && directOn() && store != null && canPunch
+
+    private fun directSession(): SessionManager = synchronized(lock) {
+        directSession?.let { return it }
+        val sp = SettingsPack()
+            .connectionsLimit(60)
+            .maxQueuedDiskBytes(4 * 1024 * 1024)
+            .alertQueueSize(500)
+            // No soltar a los demás en los ratos en que no se les pide nada (tardaría un minuto en volver).
+            .setBoolean(settings_pack.bool_types.close_redundant_connections.swigValue(), false)
+            .setInteger(settings_pack.int_types.unchoke_slots_limit.swigValue(), 0)
+            .setInteger(settings_pack.int_types.allowed_fast_set_size.swigValue(), 0)
+        SessionManager(false).also { it.start(SessionParams(sp).apply { setPosixDiskIO() }); directSession = it }
+    }
+
+    private fun haveFile(job: TorrentJob) = File(torrentDir, job.key.hashCode().toUInt().toString() + "-${job.id}.trozos")
+    private fun subsDir(job: TorrentJob) = File(haveFile(job).path + ".subs")
+    private fun directDir(id: String) = File(tmpDir, "directo-$id")
+
+    /** Abre (o devuelve) la descarga directa de un vídeo. Solo hay una a la vez. */
+    private fun openDirect(job: TorrentJob): DirectDownload = synchronized(directLock) {
+        direct?.takeIf { directKey == job.key && it.error == null }?.let { return it }
+        closeDirect()
+        val (item, video) = find(job.key) ?: error("Ese vídeo ya no está en la lista")
+        val space = DirectDownload.WINDOW * 2 + 100_000_000 - tmpDir.usableSpace
+        check(space <= 0) { "Faltan ${size(space)} libres en el Fire Stick" }
+        val raw = load(File(torrentDir, "${item.id}.torrent").readBytes())
+        val l = layout(raw)
+        val p = AddTorrentParams(raw).also { addMagnetPeers(it, item) }
+        val disk = store!!.open(item, video, destOf(item), job.part)
+        if (disk.part != job.part) edit { s -> s.copy(jobs = s.jobs.map { if (it.key == job.key) it.copy(part = disk.part) else it }) }
+        // Carpeta nueva cada vez: lo que no llegó al disco se vuelve a pedir.
+        val d = DirectDownload(directSession(), p, l, video, File(directDir(item.id), System.nanoTime().toString()), haveFile(job), disk, free)
+        direct = d
+        directKey = job.key
+        d.start()
+        d
+    }
+
+    private fun closeDirect() = synchronized(directLock) {
+        direct?.close()
+        directKey?.let { k -> wipe(directDir(k.removePrefix(PREFIX).substringBefore('/'))) }
+        direct = null
+        directKey = null
+    }
+
+    /** Quita los restos de una descarga directa; si no llegó a guardarse, también el archivo a medias. */
+    private fun dropDirect(job: TorrentJob) {
+        if (directKey == job.key) closeDirect()
+        wipe(haveFile(job))
+        wipe(subsDir(job))
+        if (job.part.isNotBlank() && job.key !in _state.value.saved) runCatching { store?.discard(job.part) }
+    }
+
+    private fun driveDirect(job: TorrentJob, watching: Boolean) {
+        val d = openDirect(job)
+        if (!watching) d.head = -1
+        d.error?.let { why ->
+            closeDirect()
+            retryAt[job.key] = System.currentTimeMillis() + 60_000
+            show(job.key, TorrentLive("Descarga parada: $why", d.fraction, error = true))
+            return
+        }
+        if (d.done) {
+            // Apartar los subtítulos: su carpeta se vacía al empezar otra descarga.
+            d.subs.forEach { (f, path) -> runCatching { f.copyTo(File(subsDir(job), path), overwrite = true) } }
+            edit { s -> s.copy(jobs = s.jobs.map { if (it.key == job.key) it.copy(done = true) else it }) }
+            show(job.key, TorrentLive("Descargado", 1f))
+        } else show(job.key, TorrentLive(d.text, d.fraction))
+    }
+
+    /** Da su nombre definitivo a una descarga directa completa. */
+    private fun finishDirect(job: TorrentJob) {
+        val (_, video) = find(job.key) ?: return
+        uploading = job.key
+        uploader.execute {
+            runCatching {
+                val subs = video.subs.map { File(subsDir(job), it) to it }.filter { it.first.exists() }
+                store!!.finish(job.part, subs)
+            }.onSuccess { path ->
+                edit { it.copy(saved = it.saved + (job.key to path)) }
+                show(job.key, null)
+                runCatching { onSaved(job.key, path) }
+            }.onFailure {
+                retryAt[job.key] = System.currentTimeMillis() + 60_000
+                show(job.key, TorrentLive("No se ha podido guardar ${video.path.substringAfterLast('/')}: ${reason(it)}", 1f, error = true))
+            }
+            uploading = null
+        }
+    }
+
+    private fun addMagnetPeers(p: AddTorrentParams, item: TorrentItem) {
+        if (item.magnet.isNotBlank()) runCatching {
+            val m = AddTorrentParams.parseMagnetUri(item.magnet)
+            p.trackers = (p.trackers + m.trackers).distinct()
+            p.setTrackerTiers(p.trackers.map { 0 })
+            p.peers(p.peers() + m.peers())
+        }
+    }
+
     private fun stopSession() = synchronized(lock) {
+        directSession?.let { s -> runCatching { s.stop() } }
+        directSession = null
         handles.clear()
         session?.let { s -> runCatching { s.stop() } }
         session = null
@@ -405,12 +542,7 @@ class TorrentManager(
         val raw = load(File(torrentDir, "${item.id}.torrent").readBytes())
         val l = layout(raw)
         val p = AddTorrentParams(raw)
-        if (item.magnet.isNotBlank()) runCatching {
-            val m = AddTorrentParams.parseMagnetUri(item.magnet)
-            p.trackers = (p.trackers + m.trackers).distinct()
-            p.setTrackerTiers(p.trackers.map { 0 })
-            p.peers(p.peers() + m.peers())
-        }
+        addMagnetPeers(p, item)
         val dir = File(tmpDir, item.id).apply { mkdirs() }
         p.savePath = dir.path
         p.filePriorities(Priority.array(Priority.IGNORE, l.files.size))
@@ -480,22 +612,27 @@ class TorrentManager(
             !saveOn() -> null
             else -> jobs.firstOrNull { !it.done && !it.paused && (retryAt[it.key] ?: 0) < now }
         }
-        if (current != null) runCatching { drive(current, current == watching) }.onFailure {
+        if (current != null) runCatching {
+            if (current.direct) driveDirect(current, current == watching) else drive(current, current == watching)
+        }.onFailure {
             retryAt[current.key] = now + 60_000
             show(current.key, TorrentLive(it.message ?: "Error en la descarga", error = true))
         }
-        for ((id, h) in handles) if (id != current?.id) runCatching { h.h.pause() }
+        // Al acabar se queda abierta hasta guardar, por los subtítulos.
+        if (direct != null && directKey != current?.key && jobs.none { it.key == directKey && it.done }) closeDirect()
+        for ((id, h) in handles) if (id != current?.id || current.direct) runCatching { h.h.pause() }
         for (j in jobs) if (!j.done && j != current && _live.value[j.key]?.error != true) {
             val f = _live.value[j.key]?.fraction ?: 0f
             show(j.key, TorrentLive(if (j.paused) "En pausa" else "En espera", f))
         }
 
         if (saveOn() && uploading == null) {
-            jobs.firstOrNull { it.done && !it.paused && it.key !in _state.value.saved && (retryAt[it.key] ?: 0) < now }?.let { startUpload(it) }
+            jobs.firstOrNull { it.direct && it.done && it.key != play && it.key !in _state.value.saved && (retryAt[it.key] ?: 0) < now }?.let { finishDirect(it) }
+            if (uploading == null) jobs.firstOrNull { !it.direct && it.done && !it.paused && it.key !in _state.value.saved && (retryAt[it.key] ?: 0) < now }?.let { startUpload(it) }
         }
         val busy = current != null || uploading != null
         if (busy != wasBusy) { wasBusy = busy; onBusy(busy) }
-        if (session != null && jobs.isEmpty() && play == null && fetching.isEmpty()) stopSession()
+        if ((session != null || directSession != null) && jobs.isEmpty() && play == null && fetching.isEmpty()) stopSession()
     }
 
     /** Hace avanzar una descarga y actualiza su estado. */
@@ -572,11 +709,7 @@ class TorrentManager(
                 retryAt[job.key] = System.currentTimeMillis() + RETRY_MS
                 // Si falta el archivo temporal, hay que descargarlo otra vez.
                 if (!File(base, video.path).exists()) edit { s -> s.copy(jobs = s.jobs.map { j -> if (j.key == job.key) j.copy(done = false) else j }) }
-                show(job.key, TorrentLive("No se ha podido guardar: " + when {
-                    it.message?.contains("denied", true) == true -> "el disco no deja escribir a KITTV"
-                    it is java.io.IOException -> "el disco no responde (${it.message})"
-                    else -> it.message ?: it.javaClass.simpleName
-                }, 1f, error = true))
+                show(job.key, TorrentLive("No se ha podido guardar: " + reason(it), 1f, error = true))
             }
             uploading = null
         }
@@ -587,6 +720,15 @@ class TorrentManager(
     /** Comprueba que el vídeo cabe y lo pone en marcha. Devuelve el motivo si no se puede. */
     fun prepare(key: String): String? {
         val (item, video) = find(key) ?: return "Ese vídeo ya no está en la lista"
+        val now = _state.value.jobs.firstOrNull { it.key == key }
+        if (now?.direct ?: canDirect()) return runCatching {
+            retryAt.remove(key)
+            lastPlayed[key] = System.currentTimeMillis()
+            enqueue(key)
+            edit { s -> s.copy(jobs = s.jobs.map { if (it.key == key) it.copy(paused = false) else it }) }
+            val space = DirectDownload.WINDOW * 2 + 100_000_000 - tmpDir.usableSpace
+            if (space > 0) "Faltan ${size(space)} libres en el Fire Stick" else null
+        }.getOrElse { it.message ?: "No se puede abrir el torrent" }
         return runCatching {
             openHandle(item)
             if (missingSpace(key, video.size) > 0) {
@@ -668,6 +810,20 @@ class TorrentManager(
             prepare(key)?.let { lastError = it; playing = null; return fail("507 Insufficient Storage") }
             lastError = null
         }
+        val job = _state.value.jobs.firstOrNull { it.key == key || (video == null && it.direct && it.id == id) }
+        if (job?.direct == true) {
+            if (video == null) {
+                val end = System.currentTimeMillis() + 15_000
+                var f = direct?.sub(path)
+                while (f == null && System.currentTimeMillis() < end) { Thread.sleep(200); f = direct?.sub(path) }
+                val b = f?.readBytes() ?: return fail("404 Not Found")
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                out.write(b)
+                return
+            }
+            serveDirect(job, video, head, method, out)
+            return
+        }
         val o = openHandle(item)
         val h = o.h
         val entry = o.l.files[o.l.index(path)]
@@ -734,6 +890,57 @@ class TorrentManager(
         }
     }
 
+    /** Como [serve], pero leyendo del disco lo que la descarga directa ya ha escrito. */
+    private fun serveDirect(job: TorrentJob, video: TorrentVideo, head: String, method: String, out: java.io.OutputStream) {
+        val key = job.key
+        val size = video.size
+        val range = Regex("(?im)^range:\\s*bytes=(\\d*)-(\\d*)").find(head)
+        val from = range?.groupValues?.get(1)?.toLongOrNull() ?: 0
+        val to = (range?.groupValues?.get(2)?.toLongOrNull() ?: (size - 1)).coerceAtMost(size - 1)
+        if (from >= size) {
+            out.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$size\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); return
+        }
+        val l = layout(load(File(torrentDir, "${job.id}.torrent").readBytes()))
+        val offset = l.files[l.index(video.path)].offset
+        fun job() = _state.value.jobs.firstOrNull { it.key == key }
+        if (!job.done) try { openDirect(job()!!) } catch (e: Exception) {
+            lastError = reason(e).replaceFirstChar { it.uppercase() }
+            out.write("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); return
+        }
+        val status = if (range != null) "206 Partial Content\r\nContent-Range: bytes $from-$to/$size" else "200 OK"
+        out.write("HTTP/1.1 $status\r\nAccept-Ranges: bytes\r\nContent-Type: application/octet-stream\r\nContent-Length: ${to - from + 1}\r\nConnection: close\r\n\r\n".toByteArray())
+        if (method == "HEAD") return
+        val gen = generation.getOrPut(key) { AtomicInteger() }
+        val mine = gen.incrementAndGet()
+        val buf = ByteArray(128 * 1024)
+        var pos = from
+        var r: DirectReader? = null
+        try {
+            while (pos <= to) {
+                val piece = ((offset + pos) / l.pieceLen).toInt()
+                while (true) {
+                    if (gen.get() != mine || playing != key) return
+                    val j = job() ?: return
+                    if (j.done) break
+                    val d = direct?.takeIf { directKey == key }
+                    if (d != null) { d.head = piece; if (d.has(piece)) break }
+                    Thread.sleep(60)
+                }
+                val end = minOf(to + 1, (piece + 1) * l.pieceLen - offset)
+                val f = r ?: store!!.reader(job()!!.part).also { r = it }
+                while (pos < end) {
+                    val n = f.read(pos, buf, minOf(buf.size.toLong(), end - pos).toInt())
+                    if (n <= 0) return
+                    out.write(buf, 0, n)
+                    pos += n
+                }
+            }
+            out.flush()
+        } finally {
+            runCatching { r?.close() }
+        }
+    }
+
     private fun waitPiece(h: TorrentHandle, piece: Int, maxMs: Long, wanted: () -> Boolean): Boolean {
         val start = System.currentTimeMillis()
         while (true) {
@@ -748,6 +955,7 @@ class TorrentManager(
     fun close() {
         timer.shutdownNow(); uploader.shutdownNow(); magnets.shutdownNow()
         runCatching { server?.close() }
+        closeDirect()
         stopSession()
     }
 }

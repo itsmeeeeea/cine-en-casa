@@ -73,6 +73,15 @@ class Repository private constructor(private val context: Context) {
                 moveProgress(key, path)
                 torrentSaved.tryEmit(path)
             },
+            directOn = { _config.value.torrentDirect },
+            store = object : DirectStore {
+                // Con los datos del disco de cada momento (pueden cambiar en Ajustes).
+                private val now get() = SmbSource(_config.value).direct
+                override fun open(item: TorrentItem, video: TorrentVideo, role: String, part: String) = now.open(item, video, role, part)
+                override fun reader(part: String) = now.reader(part)
+                override fun finish(part: String, subs: List<Pair<File, String>>) = now.finish(part, subs)
+                override fun discard(part: String) = now.discard(part)
+            },
             onBusy = { busy -> es.paco.cine.TorrentService.set(context, busy) },
         )
     }

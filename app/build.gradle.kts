@@ -24,6 +24,11 @@ android {
         ndk { abiFilters += listOf("armeabi-v7a") }
     }
 
+    // cpp/punch.c: libera espacio a trozos en la descarga directa de torrents
+    externalNativeBuild {
+        cmake { path = file("src/main/cpp/CMakeLists.txt") }
+    }
+
     signingConfigs {
         create("cine") {
             storeFile = file("cine.keystore")
