@@ -49,7 +49,7 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- Al encenderse el Fire Stick: recoger lo mandado por Telegram y seguir con las descargas. -->
+        <!-- Al encenderse el Fire Stick: recoger lo dejado en Google Drive y seguir con las descargas. -->
         <service
             android:name=".InboxJob"
             android:exported="false"

@@ -103,7 +103,7 @@ object Drive {
         return json.parseToJsonElement(body).jsonObject
     }
 
-    private data class Item(val id: String, val name: String, val isFolder: Boolean, val size: Long, val modified: Long)
+    private data class Item(val id: String, val name: String, val isFolder: Boolean, val size: Long, val modified: Long, val isDoc: Boolean = false)
 
     private fun list(c: ServerConfig, q: String): List<Item> {
         val out = mutableListOf<Item>()
@@ -126,6 +126,7 @@ object Drive {
                     id = id,
                     name = f["name"]!!.jsonPrimitive.content,
                     isFolder = mime == "application/vnd.google-apps.folder",
+                    isDoc = mime == "application/vnd.google-apps.document",
                     size = f["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0,
                     modified = runCatching { java.time.Instant.parse(f["modifiedTime"]!!.jsonPrimitive.content).toEpochMilli() }.getOrDefault(0),
                 )
@@ -133,6 +134,33 @@ object Drive {
             page = o["nextPageToken"]?.jsonPrimitive?.content
         } while (page != null)
         return out
+    }
+
+    // ---------- Buzón de torrents ----------
+
+    private fun entry(i: Item) = DriveInbox.Entry(i.id, i.name, i.isFolder, i.isDoc, i.size, i.modified)
+
+    /** Carpetas compartidas con KITTV, más las puestas por enlace. */
+    fun sharedFolders(c: ServerConfig): List<DriveInbox.Entry> {
+        val shared = list(c, "sharedWithMe = true and mimeType = 'application/vnd.google-apps.folder' and trashed = false").map(::entry)
+        val extra = c.driveFolders.mapNotNull { folderId(it) }.filter { id -> shared.none { it.id == id } }.mapNotNull { id ->
+            runCatching { get(c, "$API/files/$id?fields=name&supportsAllDrives=true")["name"]!!.jsonPrimitive.content }.getOrNull()?.let { DriveInbox.Entry(id, it, true, false, 0, 0) }
+        }
+        return shared + extra
+    }
+
+    fun children(c: ServerConfig, folder: String): List<DriveInbox.Entry> = list(c, "'$folder' in parents and trashed = false").map(::entry)
+
+    /** Contenido de un archivo pequeño; de un documento de Google, su texto. */
+    fun read(c: ServerConfig, e: DriveInbox.Entry): ByteArray {
+        val conn = URL("$API/files/${e.id}" + if (e.doc) "/export?mimeType=text/plain" else "?alt=media&supportsAllDrives=true").openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 30_000
+        conn.setRequestProperty("Authorization", "Bearer " + accessToken(c))
+        val code = conn.responseCode
+        if (code == 401 || code == 429 || code >= 500) throw java.io.IOException("Drive respondió $code")
+        if (code !in 200..299) error("Drive no deja leerlo ($code)")
+        return conn.inputStream.use { it.readBytes() }
     }
 
     /** Id de carpeta a partir de un enlace de Drive (o el id tal cual). */

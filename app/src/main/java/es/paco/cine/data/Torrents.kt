@@ -76,6 +76,8 @@ data class TorrentState(
     val dest: Map<String, String> = emptyMap(),
     /** Torrents que se ponen a descargar solos en cuanto se sepa qué traen y a qué carpeta van. */
     val auto: Set<String> = emptySet(),
+    /** Lo ya recogido del buzón de Drive (aunque luego se quite de la lista). */
+    val collected: Set<String> = emptySet(),
 )
 
 class FileEntry(val path: String, val size: Long, val offset: Long, val pad: Boolean)
@@ -236,7 +238,10 @@ class TorrentManager(
     /** Lo que ha pasado con un torrent recibido, para contarlo a quien lo mandó. */
     class Received(val id: String, val text: String)
 
-    fun isAuto(id: String) = id in _state.value.auto
+    fun collected(key: String) = key in _state.value.collected
+    fun collect(key: String) = edit { it.copy(collected = it.collected + key) }
+    /** Hay enlaces marcados para descargar cuyo contenido se está buscando. */
+    val resolving get() = fetching.any { it in _state.value.auto }
 
     /** Está marcado para descargarse y falta saber si es película o serie. */
     fun asks(id: String): Boolean = id in _state.value.auto && item(id)?.let { !it.pending && it.videos.isNotEmpty() && knownDest(it) == null } == true

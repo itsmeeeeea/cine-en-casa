@@ -86,8 +86,15 @@ class Repository private constructor(private val context: Context) {
         )
     }
 
-    /** Buzón de Telegram para mandar torrents desde fuera de casa. */
-    val telegram: Telegram by lazy { Telegram({ _config.value }, { saveConfig(it) }, { torrents }) }
+    /** Buzón de Google Drive para mandar torrents desde fuera de casa. */
+    val driveInbox: DriveInbox by lazy {
+        DriveInbox(object : DriveInbox.Source {
+            override val on get() = Drive.enabled(_config.value)
+            override fun roots() = Drive.sharedFolders(_config.value)
+            override fun list(folder: String) = Drive.children(_config.value, folder)
+            override fun read(e: DriveInbox.Entry) = Drive.read(_config.value, e)
+        }) { torrents }
+    }
 
     /** Lee los .torrent de la carpeta Torrents del disco. */
     fun syncTorrents() {

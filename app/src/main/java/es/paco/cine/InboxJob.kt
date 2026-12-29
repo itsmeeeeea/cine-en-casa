@@ -11,7 +11,7 @@ import android.content.Intent
 import es.paco.cine.data.Repository
 
 /**
- * Recoge lo mandado por Telegram y sigue con las descargas a medias sin que haya que abrir KITTV:
+ * Recoge lo dejado en Google Drive y sigue con las descargas a medias sin que haya que abrir KITTV:
  * al encenderse el Fire Stick y, después, cada cuarto de hora (en reposo el sistema puede espaciarlo).
  */
 class InboxJob : JobService() {
@@ -40,9 +40,12 @@ class InboxJob : JobService() {
             runCatching {
                 // Solo con crear el gestor siguen las descargas pendientes (TorrentService lo mantiene despierto).
                 repo.torrents
-                if (repo.config.value.tgToken.isNotBlank()) {
-                    repo.telegram.start()
-                    while (!stopped && System.currentTimeMillis() - t < 4 * 60_000 && (repo.telegram.lastOk < t || repo.telegram.busy)) Thread.sleep(500)
+                if (es.paco.cine.data.Drive.enabled(repo.config.value)) {
+                    // Recién encendido puede tardar en haber red.
+                    while (!stopped && System.currentTimeMillis() - t < 4 * 60_000 && (repo.driveInbox.lastOk < t || repo.torrents.resolving)) {
+                        if (repo.driveInbox.lastOk < t) repo.driveInbox.poll()
+                        Thread.sleep(3_000)
+                    }
                 }
                 // Que dé tiempo a que arranque la descarga antes de soltar el Fire Stick.
                 if (!stopped) Thread.sleep(8_000)

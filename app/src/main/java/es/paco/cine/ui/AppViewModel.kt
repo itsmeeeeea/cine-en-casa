@@ -384,8 +384,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         if (config.value.inboxCode.isBlank()) repo.saveConfig(config.value.copy(inboxCode = "%08d".format(java.util.Locale.ROOT, java.security.SecureRandom().nextInt(100_000_000))))
         inbox.start()
-        phoneServer.telegram = { repo.telegram }
-        repo.telegram.start()
+        repo.driveInbox.start { _status.value = it }
         es.paco.cine.InboxJob.schedule(app)
     }
 
