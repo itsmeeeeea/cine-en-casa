@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Enviar torrents a KITTV",
+  "description": "Manda a KITTV, en tu tele, cada torrent que descargas en Chrome.",
+  "version": "1.0",
+  "minimum_chrome_version": "116",
+  "icons": { "128": "icono.png" },
+  "action": { "default_popup": "ajustes.html", "default_title": "KITTV", "default_icon": "icono.png" },
+  "background": { "service_worker": "fondo.js" },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["enlaces.js"], "all_frames": true, "run_at": "document_start" }],
+  "permissions": ["downloads", "storage", "alarms", "notifications"],
+  "host_permissions": ["http://*/*", "https://*/*"]
+}

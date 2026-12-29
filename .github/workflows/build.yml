@@ -35,11 +35,14 @@ jobs:
           for l in libtorrent4j libkittvpunch; do
             unzip -l cine.apk | grep "lib/armeabi-v7a/$l.so" || { echo "::error::Falta $l.so en la APK"; exit 1; }
           done
+          (cd extension && zip -r ../kittv-chrome.zip .)
       - name: Publicar versión
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Cine en casa 1.0.${{ github.run_number }}
-          files: cine.apk
+          files: |
+            cine.apk
+            kittv-chrome.zip
           make_latest: true

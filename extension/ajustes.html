@@ -1,0 +1,13 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>KITTV</title>
+<style>body{font:15px system-ui,sans-serif;background:#111;color:#fff;margin:0;padding:18px;width:320px}
+h1{font-size:18px;margin:0 0 10px}label{display:block;color:#bbb;margin:10px 0 6px}
+#codigo{width:100%;box-sizing:border-box;padding:10px;font-size:15px;border-radius:8px;border:1px solid #555;background:#000;color:#fff}
+button{margin-top:10px;width:100%;padding:11px;font-size:15px;font-weight:600;border:0;border-radius:8px;background:#c40812;color:#fff;cursor:pointer}
+button.s{background:#333}small,#ultimo{color:#aaa;overflow-wrap:anywhere}#r{margin-top:10px}.c{display:flex;gap:8px;align-items:center;color:#fff;margin-top:14px}</style></head><body>
+<h1>Enviar torrents a KITTV</h1>
+<label for="codigo">Código de KITTV</label><input id="codigo" placeholder="192.168.1.40/12345678" autocomplete="off" spellcheck="false">
+<small>Está en la página de Torrents que abre KITTV, en «Extensión de Chrome».</small>
+<button id="ok">Guardar y probar</button><div id="r" role="status"></div>
+<label class="c"><input type="checkbox" id="activa"> Mandar cada torrent que descargue</label>
+<p id="cola"></p><button id="vaciar" class="s" hidden>Olvidar los pendientes</button>
+<p id="ultimo"></p><script src="ajustes.js"></script></body></html>

@@ -74,6 +74,8 @@ data class TorrentState(
     val saved: Map<String, String> = emptyMap(),
     /** Torrent → "movies" o "series" (lo elegido a mano; si no, se deduce del nombre). */
     val dest: Map<String, String> = emptyMap(),
+    /** Torrents que se ponen a descargar solos en cuanto se sepa qué traen y a qué carpeta van. */
+    val auto: Set<String> = emptySet(),
 )
 
 class FileEntry(val path: String, val size: Long, val offset: Long, val pad: Boolean)
@@ -207,7 +209,40 @@ class TorrentManager(
     /** Nombre con el que se guardará en Películas. */
     fun setSaveAs(id: String, name: String) = edit { s -> s.copy(items = s.items.map { if (it.id == id) it.copy(saveAs = name) else it }) }
 
-    fun setDest(id: String, role: String) = edit { it.copy(dest = it.dest + (id to role)) }
+    fun setDest(id: String, role: String) {
+        edit { it.copy(dest = it.dest + (id to role)) }
+        startAuto(id)
+    }
+
+    /**
+     * Añade un .torrent o un enlace magnet (en texto) y, con [down], lo pone a descargar solo.
+     * Devuelve lo que ha pasado, para enseñárselo a quien lo ha mandado.
+     */
+    fun receive(data: ByteArray, role: String?, down: Boolean): String {
+        val t = if (String(data, 0, minOf(8, data.size), Charsets.ISO_8859_1).startsWith("magnet:", true)) addMagnet(String(data, Charsets.UTF_8), role) else addFile(data, role)
+        val name = NameParser.printable(t.name)
+        if (!t.pending && t.videos.isEmpty()) return "$name: añadido, pero no trae ningún vídeo."
+        if (!down) return "Añadido: $name" + if (t.pending) ". La tele está buscando su contenido." else " (${t.videos.size} ${if (t.videos.size == 1) "vídeo" else "vídeos"})"
+        if (!saveOn()) return "Añadido: $name. No se descarga solo porque falta el disco o en Ajustes está «No guardar»."
+        edit { it.copy(auto = it.auto + t.id) }
+        startAuto(t.id)
+        return when {
+            t.id !in _state.value.auto -> "Descargando: $name"
+            t.pending -> "Añadido: $name. Se descargará en cuanto la tele encuentre su contenido."
+            else -> "Añadido: $name. Di en la tele si es película o serie y empezará a descargarse."
+        }
+    }
+
+    /** Pone en la lista de descargas un torrent marcado para ello, si ya se sabe todo lo necesario. */
+    private fun startAuto(id: String) {
+        val t = item(id) ?: return
+        if (id !in _state.value.auto || t.pending || knownDest(t) == null) return
+        edit { it.copy(auto = it.auto - id) }
+        if (saveOn()) t.videos.map { key(id, it.path) }.filter { it !in _state.value.saved }.forEach { enqueue(it) }
+    }
+
+    /** No descargarlo solo (se ha cerrado la pregunta de película o serie). */
+    fun noAuto(id: String) = edit { it.copy(auto = it.auto - id) }
 
     // ---------- Añadir y quitar ----------
 
@@ -305,7 +340,13 @@ class TorrentManager(
                 // Puede haberse quitado mientras se buscaba.
                 if (item(id) != null) {
                     val added = addFile(bytes, magnet = item.magnet)
-                    if (added.id != id) edit { s -> s.copy(items = s.items.filter { it.id != id }) }
+                    if (added.id != id) edit { s ->
+                        s.copy(
+                            items = s.items.filter { it.id != id }, auto = if (id in s.auto) s.auto - id + added.id else s.auto,
+                            dest = s.dest[id]?.let { d -> s.dest - id + (added.id to d) } ?: s.dest,
+                        )
+                    }
+                    startAuto(added.id)
                 }
             }
             fetching.remove(id)
@@ -363,7 +404,7 @@ class TorrentManager(
     fun remove(id: String) {
         val parts = _state.value.jobs.filter { it.id == id && it.direct }
         edit { s ->
-            s.copy(items = s.items.filter { it.id != id }, jobs = s.jobs.filter { it.id != id }, dest = s.dest - id, saved = s.saved.filterKeys { !it.startsWith("$PREFIX$id/") })
+            s.copy(items = s.items.filter { it.id != id }, jobs = s.jobs.filter { it.id != id }, dest = s.dest - id, auto = s.auto - id, saved = s.saved.filterKeys { !it.startsWith("$PREFIX$id/") })
         }
         val gone = parts
         timer.execute { gone.forEach { dropDirect(it) } }

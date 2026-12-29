@@ -360,10 +360,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         // Lo que se manda desde la página /torrent del móvil.
-        phoneServer.onTorrent = { bytes, dest ->
-            val t = repo.torrents.addFile(bytes, dest)
-            "Añadido: ${t.name} (${t.videos.size} " + (if (t.videos.size == 1) "vídeo)" else "vídeos)")
-        }
+        phoneServer.onTorrent = { data, dest, down -> repo.torrents.receive(data, dest, down) }
+        phoneServer.extensionCode = { phoneServer.address()?.let { it.removePrefix("http://").substringBefore(':') + "/" + config.value.inboxCode } }
         phoneServer.onSearch = { q ->
             viewModelScope.launch {
                 if (_stack.value.last() != Screen.TorrentSearch) navigate(Screen.TorrentSearch)
@@ -376,10 +374,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             require(ok) { text }
             text
         }
-        phoneServer.onMagnet = { link, dest ->
-            val t = repo.torrents.addMagnet(link, dest)
-            if (t.pending) "Añadido: ${t.name}. La tele está buscando su contenido." else "Ese torrent ya estaba: ${t.name}"
-        }
+    }
+
+    /** Lo que manda la extensión de Chrome, mientras KITTV esté abierto (en cualquier pantalla). */
+    private val inbox = es.paco.cine.data.TorrentInbox({ config.value.inboxCode }, { data ->
+        repo.torrents.receive(data, null, down = true).also { _status.value = it }
+    })
+
+    init {
+        if (config.value.inboxCode.isBlank()) repo.saveConfig(config.value.copy(inboxCode = "%08d".format(java.util.Locale.ROOT, java.security.SecureRandom().nextInt(100_000_000))))
+        inbox.start()
     }
 
     private val _torrentSearch = MutableStateFlow(TorrentSearchState())
@@ -616,6 +620,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         phoneServer.stop()
+        inbox.stop()
         super.onCleared()
     }
 

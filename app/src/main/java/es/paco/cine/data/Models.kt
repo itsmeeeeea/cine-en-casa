@@ -140,6 +140,8 @@ data class ServerConfig(
     /** Fuentes del buscador de torrents: las del usuario y las de serie que ha apagado. */
     val torrentSources: List<TorrentSource> = emptyList(),
     val torrentOff: List<String> = emptyList(),
+    /** Código de esta tele para la extensión de Chrome. */
+    val inboxCode: String = "",
 )
 
 /** Something that can be played: a movie or an episode. */

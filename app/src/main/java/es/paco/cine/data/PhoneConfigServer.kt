@@ -18,9 +18,10 @@ class PhoneConfigServer(
     /** Si la tele está en "Corregir", el título que se está corrigiendo (sale arriba en la página). */
     @Volatile var fixTarget: String? = null
     val port = 8080
-    /** Torrents mandados desde el móvil: (contenido, "movies"/"series"/null) → texto de respuesta. */
-    @Volatile var onTorrent: ((ByteArray, String?) -> String)? = null
-    @Volatile var onMagnet: ((String, String?) -> String)? = null
+    /** Torrents mandados desde el móvil: (.torrent o magnet, "movies"/"series"/null, descargarlo ya) → texto de respuesta. */
+    @Volatile var onTorrent: ((ByteArray, String?, Boolean) -> String)? = null
+    /** Código para la extensión de Chrome («192.168.1.40/12345678»). */
+    @Volatile var extensionCode: (() -> String?)? = null
     /** Búsqueda escrita en el móvil, y dirección de una fuente nueva. */
     @Volatile var onSearch: ((String) -> String)? = null
     @Volatile var onSource: ((String) -> String)? = null
@@ -113,10 +114,12 @@ class PhoneConfigServer(
             }
             val text by lazy { String(body, Charsets.UTF_8).trim() }
             when {
-                target.startsWith("/torrent/magnet") -> onMagnet!!(text, dest)
                 target.startsWith("/torrent/search") -> onSearch!!(text.take(200))
                 target.startsWith("/torrent/source") -> onSource!!(text)
-                else -> onTorrent!!(body, dest)
+                else -> {
+                    require(!target.startsWith("/torrent/magnet") || text.startsWith("magnet:?", true)) { "Eso no es un enlace magnet" }
+                    onTorrent!!(if (target.startsWith("/torrent/magnet")) text.toByteArray() else body, dest, "down=1" in target)
+                }
             }
         }
         respond(socket, if (r.isSuccess) "200 OK" else "400 Bad Request", "text/plain", r.getOrElse { it.message ?: "No se ha podido añadir" })
@@ -128,24 +131,46 @@ class PhoneConfigServer(
 <style>body{font-family:system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:20px;max-width:560px}
 label{display:block;margin:20px 0 6px;color:#bbb;font-size:14px}textarea,input,select{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:8px;border:1px solid #444;background:#111;color:#fff}
 button{margin-top:12px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#e50914;color:#fff}
+.c{display:flex;gap:10px;align-items:center;color:#fff;font-size:16px}.c input{width:22px;height:22px}
+#caja{border:2px dashed #666;border-radius:12px;padding:22px 16px;text-align:center;color:#ddd;cursor:pointer}.sobre #caja{border-color:#fff;background:#222}
+#l{padding:0;list-style:none}#l li{padding:8px 0;border-bottom:1px solid #222;overflow-wrap:anywhere;font-size:15px}#l small{display:block;color:#aaa}#l .no{color:#ff8a80}#l .si{color:#9ccc9c}
+code{user-select:all;font-size:18px;color:#fff}
 #r{position:sticky;bottom:12px;overflow-wrap:anywhere;padding:12px;border-radius:8px;margin-top:20px;display:none}small{color:#888}a{color:#9ad}</style></head><body>
 <h2>Buscar torrents</h2>
 <label for="q">Título (el cine clásico, mejor en inglés)</label><input id="q" type="search">
 <button onclick="send('/torrent/search',val('q'),'q')">Buscar en la tele</button>
 <h2>Añadir torrent</h2>
 <label for="d">Guardar en</label><select id="d"><option value="">Que lo decida KITTV</option><option value="movies">Películas</option><option value="series">Series</option></select>
-<label for="m">Enlace magnet</label><textarea id="m" rows="4" placeholder="magnet:?xt=..."></textarea>
-<button onclick="send('/torrent/magnet',val('m'),'m')">Añadir enlace</button>
-<label for="f">O un archivo .torrent</label><input id="f" type="file">
-<button onclick="var f=document.getElementById('f').files[0];f?send('/torrent/file',f):say('Elige antes un archivo',0)">Añadir archivo</button>
+<label class="c"><input type="checkbox" id="down" checked> Empezar a descargarlos al añadirlos</label>
+<label for="f">Archivos .torrent (puedes elegir varios)</label>
+<label for="f" id="caja" style="margin:0">Pulsa para elegirlos<br>o arrástralos aquí desde el ordenador</label><input id="f" type="file" multiple style="position:absolute;opacity:0;width:1px;height:1px;padding:0" onchange="subir(this.files);this.value=''">
+<label for="m">Enlaces magnet (uno por línea)</label><textarea id="m" rows="4" placeholder="magnet:?xt=..."></textarea>
+<button onclick="magnets()">Añadir enlaces</button>
+<ul id="l" aria-live="polite"></ul>
 <h2 id="fuente">Añadir una fuente</h2>
 <label for="su">Pega la dirección de la web o de su canal RSS o Torznab</label><input id="su" inputmode="url" autocapitalize="none" autocorrect="off">
 <button onclick="send('/torrent/source',val('su'),'su')">Añadir fuente</button>
+${extensionCode?.invoke()?.let { "<h2 id=\"extension\">Extensión de Chrome</h2><p>Manda a KITTV cada torrent que descargues en Chrome, en un ordenador de esta red. <a href=\"https://github.com/itsmeeeeea/cine-en-casa/releases/latest/download/kittv-chrome.zip\">Descargar la extensión</a></p><p>Descomprímela, abre chrome://extensions, activa «Modo de desarrollador», pulsa «Cargar descomprimida» y elige la carpeta. Luego pulsa el icono de KITTV y pega este código:</p><p><code>${esc(it)}</code></p>" }.orEmpty()}
 <div id="r" role="status"></div>
 <p><small>Usa solo contenido libre o del que tengas derechos. Mientras se descarga, tu dirección IP es visible para quienes comparten el archivo.</small></p>
 <script>
 function say(t,ok){var r=document.getElementById('r');r.style.display='block';r.style.background=ok?'#1b5e20':'#7f1d1d';r.textContent=t}
 function val(i){return document.getElementById(i).value.trim()}
+function url(u){return u+'?dest='+document.getElementById('d').value+(document.getElementById('down').checked?'&down=1':'')}
+var cola=[],yendo=false,bien=0,mal=0;
+function poner(n,u,b){var li=document.createElement('li'),s=document.createElement('small');li.textContent=n;s.textContent='En espera';li.appendChild(s);document.getElementById('l').appendChild(li);cola.push({s:s,u:url(u),b:b,n:n})}
+function seguir(){if(yendo)return;var c=cola.shift();if(!c){if(bien+mal>1)say('Añadidos '+bien+' de '+(bien+mal)+(mal?'. Mira en la lista los que han fallado.':''),!mal);bien=mal=0;return}
+yendo=true;c.s.textContent='Enviando…';function fin(t,ok){c.s.textContent=t;c.s.className=ok?'si':'no';ok?bien++:mal++;yendo=false;seguir()}
+fetch(c.u,{method:'POST',body:c.b}).then(function(x){return x.text().then(function(t){fin(t,x.ok)})}).catch(function(){fin('KITTV no contesta. Deja abierta la pantalla Torrents en la tele y vuelve a añadirlo.',0)})}
+function subir(fs){var a=Array.prototype.slice.call(fs),t=a.filter(function(f){return /\.torrent$/i.test(f.name)||/bittorrent/i.test(f.type)});
+if(!t.length&&a.length){say('Eso no son archivos .torrent',0);return}
+document.getElementById('r').style.display='none';t.forEach(function(f){poner(f.name,'/torrent/file',f)});if(a.length>t.length)say('He dejado fuera '+(a.length-t.length)+' que no son .torrent',0);seguir()}
+function magnets(){var v=val('m').split(/\s+(?=magnet:)/i).map(function(x){return x.trim()}).filter(Boolean);if(!v.length){say('Falta pegar algún enlace',0);return}
+document.getElementById('r').style.display='none';v.forEach(function(x){var n=/[?&]dn=([^&]*)/.exec(x);try{n=n&&decodeURIComponent(n[1].replace(/\+/g,' '))}catch(e){n=''}poner(n||x.slice(0,60),'/torrent/magnet',x)});document.getElementById('m').value='';seguir()}
+var de=document.documentElement;
+['dragenter','dragover'].forEach(function(e){addEventListener(e,function(v){v.preventDefault();de.classList.add('sobre')})});
+addEventListener('dragleave',function(v){if(!v.relatedTarget)de.classList.remove('sobre')});
+addEventListener('drop',function(v){v.preventDefault();de.classList.remove('sobre');subir(v.dataTransfer.files)});
 function send(u,b,i){if(!b){say('Falta escribir algo',0);return}
 say('Un momento…',1);
 fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok);if(x.ok&&i&&i!='q')document.getElementById(i).value=''})}).catch(function(){say('KITTV no contesta. En la tele, abre KITTV y entra en Torrents (tiene que verse el código QR). Luego vuelve a pulsar aquí: lo que has escrito no se borra.',0)})}

@@ -80,8 +80,8 @@ private fun DestDialog(name: String, dirs: Map<String, String>, onPick: (String)
                 Text("¿Es una película o una serie?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 Text(NameParser.printable(name) + "\n\nPor el nombre no está claro. Se guardará en la carpeta que elijas.", color = TextDim, fontSize = 16.sp, lineHeight = 22.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Pill("Película", onClick = { onDismiss(); onPick("movies") }, focusRequester = first)
-                    Pill("Serie", onClick = { onDismiss(); onPick("series") })
+                    Pill("Película", onClick = { onPick("movies"); onDismiss() }, focusRequester = first)
+                    Pill("Serie", onClick = { onPick("series"); onDismiss() })
                     Pill("Cancelar", onClick = onDismiss)
                 }
                 if (dirs.size == 2) Text("Películas: ${dirs["movies"]}   ·   Series: ${dirs["series"]}", color = Color(0xFF8A8A92), fontSize = 13.sp)
@@ -115,6 +115,10 @@ fun TorrentsContent(vm: AppViewModel) {
     // Antes de guardar nada tiene que estar claro si va a Películas o a Series.
     fun decided(t: TorrentItem, run: () -> Unit) { if (!saves || vm.torrents.knownDest(t) != null) run() else unsure = t to run }
     unsure?.let { (t, run) -> DestDialog(t.name, dirs, { vm.torrents.setDest(t.id, it); run() }) { unsure = null } }
+    // Lo que se ha mandado para descargar y no se sabe qué es: preguntarlo aquí. Atrás = no descargarlo.
+    if (unsure == null) state.items.firstOrNull { it.id in state.auto && !it.pending && vm.torrents.knownDest(it) == null }?.let { t ->
+        DestDialog(t.name, dirs, { vm.torrents.setDest(t.id, it) }) { vm.torrents.noAuto(t.id) }
+    }
     ask?.let { a -> ConfirmDialog(a.title, a.text, a.action, a.run) { ask = null } }
 
     Row(Modifier.fillMaxSize().padding(start = 64.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
@@ -124,7 +128,7 @@ fun TorrentsContent(vm: AppViewModel) {
             Text("Añadir torrent", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             if (phoneUrl != null) {
                 QrCode(phoneUrl, 150)
-                Text("Escanéalo con el móvil (misma wifi) para pegar un enlace magnet o subir un .torrent, con esta pantalla abierta.", color = TextDim, fontSize = 13.sp, lineHeight = 18.sp)
+                Text("Escanéalo con el móvil (misma wifi) para pegar enlaces magnet o subir archivos .torrent, con esta pantalla abierta. En el ordenador: $phoneUrl", color = TextDim, fontSize = 13.sp, lineHeight = 18.sp)
             } else Text("Conecta el Fire Stick a la wifi para añadir desde el móvil.", color = TextDim, fontSize = 13.sp)
             if (cfg.host.isNotBlank()) Text("También salen los .torrent de la carpeta «Torrents» del disco. Los vídeos se guardan en Películas o Series.", color = TextDim, fontSize = 13.sp, lineHeight = 18.sp)
             Text("Mientras se descarga, tu IP es visible para quienes comparten el archivo.", color = Color(0xFF8A8A92), fontSize = 12.sp, lineHeight = 16.sp)
