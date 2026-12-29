@@ -302,6 +302,8 @@ class SmbSource(private val config: ServerConfig) {
      */
     fun delete(path: String) {
         val f = file(path)
+        // Nunca una carpeta: al borrarla se iría todo su contenido.
+        require(!f.exists() || f.isFile) { "Eso es una carpeta, no un vídeo" }
         if (f.exists()) f.delete()
         var dir = path.substringBeforeLast('/')
         if (NameParser.isVideo(path.substringAfterLast('/'))) runCatching {
