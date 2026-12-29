@@ -86,6 +86,9 @@ class Repository private constructor(private val context: Context) {
         )
     }
 
+    /** Buzón de Telegram para mandar torrents desde fuera de casa. */
+    val telegram: Telegram by lazy { Telegram({ _config.value }, { saveConfig(it) }, { torrents }) }
+
     /** Lee los .torrent de la carpeta Torrents del disco. */
     fun syncTorrents() {
         val cfg = _config.value

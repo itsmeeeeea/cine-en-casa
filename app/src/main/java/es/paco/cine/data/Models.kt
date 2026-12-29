@@ -142,6 +142,10 @@ data class ServerConfig(
     val torrentOff: List<String> = emptyList(),
     /** Código de esta tele para la extensión de Chrome. */
     val inboxCode: String = "",
+    /** Bot de Telegram para mandar torrents desde fuera de casa: clave, nombre y chats admitidos. */
+    val tgToken: String = "",
+    val tgBot: String = "",
+    val tgChats: List<Long> = emptyList(),
 )
 
 /** Something that can be played: a movie or an episode. */

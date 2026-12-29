@@ -22,6 +22,7 @@ class PhoneConfigServer(
     @Volatile var onTorrent: ((ByteArray, String?, Boolean) -> String)? = null
     /** Código para la extensión de Chrome («192.168.1.40/12345678»). */
     @Volatile var extensionCode: (() -> String?)? = null
+    @Volatile var telegram: (() -> Telegram)? = null
     /** Búsqueda escrita en el móvil, y dirección de una fuente nueva. */
     @Volatile var onSearch: ((String) -> String)? = null
     @Volatile var onSource: ((String) -> String)? = null
@@ -115,6 +116,7 @@ class PhoneConfigServer(
             val text by lazy { String(body, Charsets.UTF_8).trim() }
             when {
                 target.startsWith("/torrent/search") -> onSearch!!(text.take(200))
+                target.startsWith("/torrent/telegram") -> telegram!!().let { t -> if (text == "quitar") { t.forget(); "Bot quitado" } else "Conectado con @" + t.connect(text) }
                 target.startsWith("/torrent/source") -> onSource!!(text)
                 else -> {
                     require(!target.startsWith("/torrent/magnet") || text.startsWith("magnet:?", true)) { "Eso no es un enlace magnet" }
@@ -147,6 +149,8 @@ code{user-select:all;font-size:18px;color:#fff}
 <label for="m">Enlaces magnet (uno por línea)</label><textarea id="m" rows="4" placeholder="magnet:?xt=..."></textarea>
 <button onclick="magnets()">Añadir enlaces</button>
 <ul id="l" aria-live="polite"></ul>
+<h2 id="telegram">Mandar desde fuera de casa</h2>
+${telegramSection(current())}
 <h2 id="fuente">Añadir una fuente</h2>
 <label for="su">Pega la dirección de la web o de su canal RSS o Torznab</label><input id="su" inputmode="url" autocapitalize="none" autocorrect="off">
 <button onclick="send('/torrent/source',val('su'),'su')">Añadir fuente</button>
@@ -171,11 +175,22 @@ var de=document.documentElement;
 ['dragenter','dragover'].forEach(function(e){addEventListener(e,function(v){v.preventDefault();de.classList.add('sobre')})});
 addEventListener('dragleave',function(v){if(!v.relatedTarget)de.classList.remove('sobre')});
 addEventListener('drop',function(v){v.preventDefault();de.classList.remove('sobre');subir(v.dataTransfer.files)});
-function send(u,b,i){if(!b){say('Falta escribir algo',0);return}
+function send(u,b,i,otra){if(!b){say('Falta escribir algo',0);return}
 say('Un momento…',1);
-fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok);if(x.ok&&i&&i!='q')document.getElementById(i).value=''})}).catch(function(){say('KITTV no contesta. En la tele, abre KITTV y entra en Torrents (tiene que verse el código QR). Luego vuelve a pulsar aquí: lo que has escrito no se borra.',0)})}
+fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok);if(x.ok&&i&&i!='q')document.getElementById(i).value='';if(x.ok&&otra){location.hash='telegram';setTimeout(function(){location.reload()},900)}})}).catch(function(){say('KITTV no contesta. En la tele, abre KITTV y entra en Torrents (tiene que verse el código QR). Luego vuelve a pulsar aquí: lo que has escrito no se borra.',0)})}
 </script></body></html>
 """
+
+    private fun telegramSection(c: ServerConfig): String {
+        if (telegram == null) return ""
+        if (c.tgToken.isBlank()) return "<p>Con un bot de Telegram solo para ti. Se crea una vez:</p><ol><li>En Telegram, abre <a href=\"https://t.me/BotFather\" target=\"_blank\">BotFather</a> y mándale <code>/newbot</code>.</li>" +
+            "<li>Ponle un nombre y un usuario que acabe en «bot».</li><li>Copia la clave que te da y pégala aquí. No se la des a nadie.</li></ol>" +
+            "<label for=\"tg\">Clave del bot</label><input id=\"tg\" autocomplete=\"off\" autocapitalize=\"none\" autocorrect=\"off\"><button onclick=\"send('/torrent/telegram',val('tg'),'tg',1)\">Conectar</button>"
+        val link = "https://t.me/${esc(c.tgBot)}?start=${esc(c.inboxCode)}"
+        return (if (c.tgChats.isEmpty()) "<p>Último paso: abre <a href=\"$link\" target=\"_blank\">tu bot, @${esc(c.tgBot)}</a>, en el móvil y pulsa «Iniciar».</p>"
+            else "<p>Conectado. Manda archivos .torrent o enlaces magnet a <a href=\"$link\" target=\"_blank\">@${esc(c.tgBot)}</a>. Telegram los guarda 24 horas como mucho.</p>") +
+            "<button style=\"background:#333\" onclick=\"send('/torrent/telegram','quitar',0,1)\">Quitar el bot</button>"
+    }
 
     private fun fixSection(): String {
         val t = fixTarget ?: return ""

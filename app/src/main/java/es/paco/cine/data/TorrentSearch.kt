@@ -251,6 +251,9 @@ object TorrentSearch {
     private fun archiveId(url: String): String? =
         Regex("(?i)^https?://(?:www\\.)?archive\\.org/details/([\\w.-]+)/?(?:[?#].*)?$").find(url.trim())?.groupValues?.get(1)
 
+    /** Torrent de una ficha de Internet Archive, o null si la dirección no es de ahí. */
+    fun archiveTorrent(url: String): String? = archiveId(url)?.let { "https://archive.org/download/$it/${it}_archive.torrent" }
+
     private fun isFeed(p: Page) =
         Regex("(?i)<(rss|feed|rdf:RDF|error)[\\s>]").containsMatchIn(String(p.body, 0, minOf(p.body.size, 4000), Charsets.ISO_8859_1))
 
@@ -325,7 +328,7 @@ object TorrentSearch {
             val all = listOfNotNull(attr["magneturl"], kid("magnetURI"), enclosure, link, kid("guid"))
             val hash = (attr["infohash"] ?: kid("infoHash"))?.takeIf { Regex("(?i)[0-9a-f]{40}|[a-z2-7]{32}").matches(it) }
             // Los canales de Internet Archive solo enlazan la ficha; el torrent de cada una está siempre en el mismo sitio.
-            val archive = link?.let { archiveId(it) }?.let { "https://archive.org/download/$it/${it}_archive.torrent" }
+            val archive = link?.let { archiveTorrent(it) }
             val best = all.firstOrNull { it.startsWith("magnet:", true) }
                 ?: all.firstOrNull { ".torrent" in it.lowercase() }
                 ?: enclosure?.takeIf { encl!!.getAttribute("type").let { t -> t.isBlank() || "torrent" in t } }

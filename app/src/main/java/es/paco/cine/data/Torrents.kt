@@ -218,20 +218,28 @@ class TorrentManager(
      * Añade un .torrent o un enlace magnet (en texto) y, con [down], lo pone a descargar solo.
      * Devuelve lo que ha pasado, para enseñárselo a quien lo ha mandado.
      */
-    fun receive(data: ByteArray, role: String?, down: Boolean): String {
+    fun receive(data: ByteArray, role: String?, down: Boolean): Received {
         val t = if (String(data, 0, minOf(8, data.size), Charsets.ISO_8859_1).startsWith("magnet:", true)) addMagnet(String(data, Charsets.UTF_8), role) else addFile(data, role)
         val name = NameParser.printable(t.name)
-        if (!t.pending && t.videos.isEmpty()) return "$name: añadido, pero no trae ningún vídeo."
-        if (!down) return "Añadido: $name" + if (t.pending) ". La tele está buscando su contenido." else " (${t.videos.size} ${if (t.videos.size == 1) "vídeo" else "vídeos"})"
-        if (!saveOn()) return "Añadido: $name. No se descarga solo porque falta el disco o en Ajustes está «No guardar»."
+        if (!t.pending && t.videos.isEmpty()) return Received(t.id, "$name: añadido, pero no trae ningún vídeo.")
+        if (!down) return Received(t.id, "Añadido: $name" + if (t.pending) ". La tele está buscando su contenido." else " (${t.videos.size} ${if (t.videos.size == 1) "vídeo" else "vídeos"})")
+        if (!saveOn()) return Received(t.id, "Añadido: $name. No se descarga solo porque falta el disco o en Ajustes está «No guardar».")
         edit { it.copy(auto = it.auto + t.id) }
         startAuto(t.id)
-        return when {
+        return Received(t.id, when {
             t.id !in _state.value.auto -> "Descargando: $name"
             t.pending -> "Añadido: $name. Se descargará en cuanto la tele encuentre su contenido."
             else -> "Añadido: $name. Di en la tele si es película o serie y empezará a descargarse."
-        }
+        })
     }
+
+    /** Lo que ha pasado con un torrent recibido, para contarlo a quien lo mandó. */
+    class Received(val id: String, val text: String)
+
+    fun isAuto(id: String) = id in _state.value.auto
+
+    /** Está marcado para descargarse y falta saber si es película o serie. */
+    fun asks(id: String): Boolean = id in _state.value.auto && item(id)?.let { !it.pending && it.videos.isNotEmpty() && knownDest(it) == null } == true
 
     /** Pone en la lista de descargas un torrent marcado para ello, si ya se sabe todo lo necesario. */
     private fun startAuto(id: String) {
