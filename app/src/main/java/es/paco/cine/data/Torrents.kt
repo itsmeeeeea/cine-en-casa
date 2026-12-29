@@ -409,6 +409,9 @@ class TorrentManager(
             .alertQueueSize(500)
             // No soltar a los demás en los ratos en que no se les pide nada (tardaría un minuto en volver).
             .setBoolean(settings_pack.bool_types.close_redundant_connections.swigValue(), false)
+            // Aquí libtorrent no ve los certificados del sistema y rechazaría todo lo que va por https
+            // (Internet Archive). Los datos se comprueban igual, trozo a trozo, con su huella.
+            .setBoolean(settings_pack.bool_types.validate_https_trackers.swigValue(), false)
         val s = SessionManager(false)
         // Lectura y escritura normales: el modo por defecto (mmap) cambia el control de errores de
         // memoria del sistema y puede cerrar la app de golpe.
@@ -440,6 +443,9 @@ class TorrentManager(
             .alertQueueSize(500)
             // No soltar a los demás en los ratos en que no se les pide nada (tardaría un minuto en volver).
             .setBoolean(settings_pack.bool_types.close_redundant_connections.swigValue(), false)
+            // Aquí libtorrent no ve los certificados del sistema y rechazaría todo lo que va por https
+            // (Internet Archive). Los datos se comprueban igual, trozo a trozo, con su huella.
+            .setBoolean(settings_pack.bool_types.validate_https_trackers.swigValue(), false)
             .setInteger(settings_pack.int_types.unchoke_slots_limit.swigValue(), 0)
             .setInteger(settings_pack.int_types.allowed_fast_set_size.swigValue(), 0)
         SessionManager(false).also {

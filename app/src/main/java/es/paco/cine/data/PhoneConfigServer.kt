@@ -21,6 +21,9 @@ class PhoneConfigServer(
     /** Torrents mandados desde el móvil: (contenido, "movies"/"series"/null) → texto de respuesta. */
     @Volatile var onTorrent: ((ByteArray, String?) -> String)? = null
     @Volatile var onMagnet: ((String, String?) -> String)? = null
+    /** Búsqueda escrita en el móvil, y fuente nueva (nombre, dirección). */
+    @Volatile var onSearch: ((String) -> String)? = null
+    @Volatile var onSource: ((String, String) -> String)? = null
 
     fun address(): String? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()
@@ -108,7 +111,13 @@ class PhoneConfigServer(
                 if (n < 0) error("El envío se ha cortado")
                 read += n
             }
-            if (target.startsWith("/torrent/magnet")) onMagnet!!(String(body, Charsets.UTF_8), dest) else onTorrent!!(body, dest)
+            val text by lazy { String(body, Charsets.UTF_8).trim() }
+            when {
+                target.startsWith("/torrent/magnet") -> onMagnet!!(text, dest)
+                target.startsWith("/torrent/search") -> onSearch!!(text.take(200))
+                target.startsWith("/torrent/source") -> onSource!!(text.substringBefore('\n').removePrefix("n:"), text.substringAfter('\n', "").trim())
+                else -> onTorrent!!(body, dest)
+            }
         }
         respond(socket, if (r.isSuccess) "200 OK" else "400 Bad Request", "text/plain", r.getOrElse { it.message ?: "No se ha podido añadir" })
     }
@@ -119,19 +128,28 @@ class PhoneConfigServer(
 <style>body{font-family:system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:20px;max-width:560px}
 label{display:block;margin:20px 0 6px;color:#bbb;font-size:14px}textarea,input,select{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:8px;border:1px solid #444;background:#111;color:#fff}
 button{margin-top:12px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#e50914;color:#fff}
-#r{overflow-wrap:anywhere;padding:12px;border-radius:8px;margin-top:20px;display:none}small{color:#888}a{color:#9ad}</style></head><body>
+#r{position:sticky;bottom:12px;overflow-wrap:anywhere;padding:12px;border-radius:8px;margin-top:20px;display:none}small{color:#888}a{color:#9ad}</style></head><body>
+<h2>Buscar torrents</h2>
+<label for="q">Título (el cine clásico, mejor en inglés)</label><input id="q" type="search">
+<button onclick="send('/torrent/search',val('q'),'q')">Buscar en la tele</button>
 <h2>Añadir torrent</h2>
 <label for="d">Guardar en</label><select id="d"><option value="">Que lo decida KITTV</option><option value="movies">Películas</option><option value="series">Series</option></select>
 <label for="m">Enlace magnet</label><textarea id="m" rows="4" placeholder="magnet:?xt=..."></textarea>
-<button onclick="send('/torrent/magnet',document.getElementById('m').value.trim())">Añadir enlace</button>
+<button onclick="send('/torrent/magnet',val('m'),'m')">Añadir enlace</button>
 <label for="f">O un archivo .torrent</label><input id="f" type="file">
 <button onclick="var f=document.getElementById('f').files[0];f?send('/torrent/file',f):say('Elige antes un archivo',0)">Añadir archivo</button>
+<h2>Añadir una fuente</h2>
+<label for="sn">Nombre (opcional)</label><input id="sn">
+<label for="su">Dirección del canal RSS o Torznab</label><input id="su" inputmode="url" autocapitalize="none" autocorrect="off">
+<button onclick="send('/torrent/source',val('su')&&'n:'+val('sn')+'\n'+val('su'),'su')">Añadir fuente</button>
 <div id="r" role="status"></div>
 <p><small>Usa solo contenido libre o del que tengas derechos. Mientras se descarga, tu dirección IP es visible para quienes comparten el archivo.</small></p>
 <script>
 function say(t,ok){var r=document.getElementById('r');r.style.display='block';r.style.background=ok?'#1b5e20':'#7f1d1d';r.textContent=t}
-function send(u,b){if(!b){say('Pega antes un enlace',0);return}
-fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok);if(x.ok)document.getElementById('m').value=''})}).catch(function(){say('La tele no responde. Deja abierta la pantalla Torrents.',0)})}
+function val(i){return document.getElementById(i).value.trim()}
+function send(u,b,i){if(!b){say('Falta escribir algo',0);return}
+say('Un momento…',1);
+fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok);if(x.ok&&i&&i!='q')document.getElementById(i).value=''})}).catch(function(){say('La tele no responde. Deja abierta la pantalla Torrents.',0)})}
 </script></body></html>
 """
 

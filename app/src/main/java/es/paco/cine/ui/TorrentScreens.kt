@@ -89,6 +89,7 @@ fun TorrentsContent(vm: AppViewModel) {
 
     Row(Modifier.fillMaxSize().padding(start = 64.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(Modifier.width(210.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Buscar torrents", onClick = { vm.navigate(Screen.TorrentSearch) })
             Text("Añadir torrent", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             if (phoneUrl != null) {
                 QrCode(phoneUrl, 150)

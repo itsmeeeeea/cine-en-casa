@@ -120,6 +120,8 @@ class MainActivity : ComponentActivity() {
                         is Screen.PhotoView -> es.paco.cine.ui.PhotoViewer(vm, s.index)
                         Screen.Settings -> SettingsScreen(vm)
                         is Screen.FixMatch -> FixMatchScreen(vm, s.isShow, s.id, s.query)
+                        Screen.TorrentSearch -> es.paco.cine.ui.TorrentSearchScreen(vm)
+                        Screen.TorrentSources -> es.paco.cine.ui.TorrentSourcesScreen(vm)
                         is Screen.FolderPick -> FolderPickScreen(vm, s.role)
                     }
                     if (saverOn) {

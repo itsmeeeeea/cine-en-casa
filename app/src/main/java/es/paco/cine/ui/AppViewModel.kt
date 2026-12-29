@@ -13,6 +13,7 @@ import es.paco.cine.data.Tmdb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -23,10 +24,22 @@ sealed interface Screen {
     data class ShowDetail(val key: String) : Screen
     data object Search : Screen
     data object Settings : Screen
+    data object TorrentSearch : Screen
+    data object TorrentSources : Screen
     /** Elegir la carpeta del disco de una sección: "movies", "series" o "album". */
     data class FolderPick(val role: String) : Screen
     data class FixMatch(val isShow: Boolean, val id: String, val query: String) : Screen
 }
+
+/** Búsqueda de torrents en marcha: resultados según llegan de cada fuente. */
+data class TorrentSearchState(
+    val query: String = "",
+    val pending: List<String> = emptyList(),
+    val results: List<es.paco.cine.data.FoundTorrent> = emptyList(),
+    val errors: Map<String, String> = emptyMap(),
+    /** Resultado (enlace) → "Añadiendo…", "Añadido…" o el fallo. */
+    val added: Map<String, String> = emptyMap(),
+)
 
 data class Extras(
     val place: String = "",
@@ -336,10 +349,85 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val t = repo.torrents.addFile(bytes, dest)
             "Añadido: ${t.name} (${t.videos.size} " + (if (t.videos.size == 1) "vídeo)" else "vídeos)")
         }
+        phoneServer.onSearch = { q ->
+            viewModelScope.launch {
+                if (_stack.value.last() != Screen.TorrentSearch) navigate(Screen.TorrentSearch)
+                searchTorrents(q)
+            }
+            "Buscando «$q» en la tele"
+        }
+        phoneServer.onSource = { name, url ->
+            val (ok, text) = kotlinx.coroutines.runBlocking { addTorrentSource(name, url) }
+            require(ok) { text }
+            text
+        }
         phoneServer.onMagnet = { link, dest ->
             val t = repo.torrents.addMagnet(link, dest)
             if (t.pending) "Añadido: ${t.name}. La tele está buscando su contenido." else "Ese torrent ya estaba: ${t.name}"
         }
+    }
+
+    private val _torrentSearch = MutableStateFlow(TorrentSearchState())
+    val torrentSearch = _torrentSearch.asStateFlow()
+    private var searchJob: kotlinx.coroutines.Job? = null
+
+    /** Busca a la vez en todas las fuentes; cada una añade lo suyo cuando contesta. */
+    fun searchTorrents(text: String) {
+        val q = text.trim()
+        if (q.isBlank()) return
+        val from = es.paco.cine.data.TorrentSearch.sources(config.value)
+        searchJob?.cancel()
+        _torrentSearch.value = TorrentSearchState(
+            q, from.map { it.name },
+            errors = if (from.isEmpty()) mapOf("Fuentes" to "no hay ninguna activa") else emptyMap(),
+        )
+        searchJob = viewModelScope.launch {
+            from.forEach { src ->
+                launch {
+                    val r = withContext(Dispatchers.IO) { runCatching { src.find(q) } }
+                    // Si ya se ha pedido otra búsqueda, esta se ha cancelado y no llega aquí.
+                    _torrentSearch.update { s ->
+                        s.copy(
+                            pending = s.pending - src.name,
+                            results = (s.results + r.getOrDefault(emptyList())).distinctBy { it.source + "|" + it.link },
+                            errors = r.exceptionOrNull()?.let { s.errors + (src.name to es.paco.cine.data.TorrentSearch.why(it)) } ?: s.errors,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** Añade un resultado a la lista de Torrents. */
+    fun addFound(r: es.paco.cine.data.FoundTorrent) {
+        fun mark(t: String) = _torrentSearch.update { it.copy(added = it.added + (r.link to t)) }
+        if (_torrentSearch.value.added[r.link]?.startsWith("Añadi") == true) return
+        mark("Añadiendo…")
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (magnet, bytes) = es.paco.cine.data.TorrentSearch.open(r)
+                    if (magnet != null) torrents.addMagnet(magnet) else torrents.addFile(bytes!!)
+                }
+            }
+            mark(res.fold({ "Añadido. Está en KITTV → Torrents" }, { "No se ha podido añadir: " + es.paco.cine.data.TorrentSearch.why(it) }))
+        }
+    }
+
+    /** Comprueba y guarda una fuente propia. Devuelve si se ha guardado y el texto para el usuario. */
+    suspend fun addTorrentSource(name: String, url: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val s = es.paco.cine.data.TorrentSearch.source(name, url)
+            require(config.value.torrentSources.none { it.url == s.url }) { "Esa fuente ya está en la lista" }
+            val text = try {
+                "Añadida: " + es.paco.cine.data.TorrentSearch.check(s)
+            } catch (e: java.io.IOException) {
+                // Puede estar apagada ahora: se guarda y se avisa.
+                "Añadida «${s.name}», pero ahora mismo " + es.paco.cine.data.TorrentSearch.why(e)
+            }
+            repo.saveConfig(config.value.let { it.copy(torrentSources = it.torrentSources + s) })
+            text
+        }.fold({ true to it }, { false to (it.message ?: "No se ha podido añadir") })
     }
 
     /** Mira si hay .torrent nuevos en el disco (al entrar en Torrents). */
@@ -360,7 +448,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     torrents.prepare(key)?.let { why -> _status.value = why; return@withContext null }
                 }
                 // Los siguientes vídeos del torrent (capítulos) van detrás.
-                item.videos.drop(item.videos.indexOf(video).coerceAtLeast(0)).map { v -> torrentPlayable(item, v) }
+                val rest = item.videos.drop(item.videos.indexOf(video).coerceAtLeast(0))
+                // En una película no: suele ser la misma en otro formato (Internet Archive da varios).
+                (if (torrents.destOf(item) == "series") rest else rest.take(1)).map { v -> torrentPlayable(item, v) }
             } ?: return@launch
             val start = progress.value[list.first().path]?.takeIf { it.inProgress }?.positionMs ?: 0
             es.paco.cine.player.PlayerActivity.start(ctx, list, start)

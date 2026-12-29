@@ -1,0 +1,297 @@
+package es.paco.cine.data
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.w3c.dom.Element
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+import javax.xml.parsers.DocumentBuilderFactory
+
+/** Fuente añadida por el usuario: un canal RSS, un servicio Torznab o una dirección con {buscar}. */
+@Serializable
+data class TorrentSource(val name: String, val url: String)
+
+/** Un resultado. [link] es un magnet, un .torrent o (Public Domain Torrents) la ficha de la película. */
+data class FoundTorrent(val title: String, val detail: String, val source: String, val link: String, val seeds: Int? = null)
+
+/** Buscador de torrents: dos fuentes de cine libre de serie y las que añada el usuario. */
+object TorrentSearch {
+    const val ARCHIVE = "archive"
+    const val PDT = "pdt"
+    val builtIn = listOf(ARCHIVE to "Internet Archive", PDT to "Public Domain Torrents")
+
+    private const val PDT_LIST = "https://www.publicdomaintorrents.info/nshowcat.html?category=ALL"
+    private const val MAX = 12 * 1024 * 1024
+
+    class Source(val name: String, val find: (String) -> List<FoundTorrent>)
+
+    fun sources(cfg: ServerConfig): List<Source> = buildList {
+        if (ARCHIVE !in cfg.torrentOff) add(Source("Internet Archive", ::archive))
+        if (PDT !in cfg.torrentOff) add(Source("Public Domain Torrents", ::pdt))
+        cfg.torrentSources.forEach { s -> add(Source(s.name) { q -> own(s, q) }) }
+    }
+
+    private fun words(q: String) = NameParser.normalize(q).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotBlank() }
+    private fun matches(title: String, words: List<String>): Boolean {
+        val t = NameParser.normalize(title)
+        return words.all { it in t }
+    }
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    // ---------- Internet Archive ----------
+
+    /**
+     * Allí cualquiera sube vídeos y marca la licencia que quiere, así que solo se miran las
+     * colecciones de cine clásico y se descarta lo que no parezca de dominio público ([isFree]).
+     */
+    fun archive(q: String): List<FoundTorrent> {
+        val w = words(q).ifEmpty { return emptyList() }.joinToString(" AND ")
+        val query = "mediatype:movies AND format:\"Archive BitTorrent\" AND (title:($w) OR subject:($w)) AND " +
+            "(collection:prelinger OR (collection:(feature_films OR silent_films OR classic_cartoons) AND licenseurl:*publicdomain*))"
+        val fields = listOf("identifier", "title", "year", "item_size", "licenseurl", "collection").joinToString("") { "&fl%5B%5D=$it" }
+        val url = "https://archive.org/advancedsearch.php?q=${enc(query)}$fields&sort%5B%5D=${enc("downloads desc")}&rows=150&page=1&output=json"
+        return parseArchive(String(get(url).body, Charsets.UTF_8))
+    }
+
+    fun parseArchive(json: String): List<FoundTorrent> {
+        val docs = Json.parseToJsonElement(json).jsonObject["response"]!!.jsonObject["docs"]!!.jsonArray
+        return docs.mapNotNull { d ->
+            val o = d.jsonObject
+            val id = o["identifier"].texts().firstOrNull() ?: return@mapNotNull null
+            val title = o["title"].texts().firstOrNull() ?: id
+            val year = (o["year"].texts().firstOrNull() ?: Regex("\\b(1[89]\\d\\d|20\\d\\d)\\b").findAll(title).lastOrNull()?.value)?.take(4)?.toIntOrNull()
+            val size = o["item_size"].texts().firstOrNull()?.toDoubleOrNull()?.toLong() ?: 0
+            // Los elementos retirados se quedan en unos pocos KB.
+            if (size in 1 until 3_000_000) return@mapNotNull null
+            if (!isFree(year, o["licenseurl"].texts().firstOrNull().orEmpty(), o["collection"].texts())) return@mapNotNull null
+            FoundTorrent(
+                NameParser.printable(title),
+                listOfNotNull(year?.toString(), if (size > 0) TorrentManager.size(size) + " en total" else null).joinToString(" · "),
+                "Internet Archive", "https://archive.org/download/$id/${id}_archive.torrent",
+            )
+        }
+    }
+
+    /**
+     * Hasta 1930 el cine es de dominio público en EE. UU. por edad. Después (hasta 1977) solo vale la
+     * marca antigua que ponía el propio Archivo; la nueva la pone quien sube el vídeo y no es fiable.
+     */
+    fun isFree(year: Int?, license: String, collections: List<String>): Boolean = when {
+        "prelinger" in collections -> true
+        year != null && year <= 1930 -> true
+        year != null && year >= 1978 -> false
+        else -> "/licenses/publicdomain" in license
+    }
+
+    private fun JsonElement?.texts(): List<String> = when (this) {
+        is JsonArray -> mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        is JsonPrimitive -> listOfNotNull(contentOrNull)
+        else -> emptyList()
+    }
+
+    // ---------- Public Domain Torrents ----------
+
+    @Volatile private var pdtCache: Pair<Long, List<FoundTorrent>>? = null
+
+    /** No tiene buscador: se baja su lista completa (una vez al día) y se busca aquí. */
+    fun pdt(q: String): List<FoundTorrent> {
+        val w = words(q).ifEmpty { return emptyList() }
+        val list = pdtCache?.takeIf { System.currentTimeMillis() - it.first < 24 * 3600_000L }?.second
+            ?: parsePdt(text(get(PDT_LIST).body)).also {
+                if (it.isEmpty()) error("La web ha cambiado y no se puede leer")
+                pdtCache = System.currentTimeMillis() to it
+            }
+        return list.filter { matches(it.title, w) }
+    }
+
+    fun parsePdt(html: String): List<FoundTorrent> =
+        Regex("(?is)<a\\b[^>]*movieid=(\\d+)[^>]*>(.*?)</a>").findAll(html).mapNotNull { m ->
+            val title = unescape(m.groupValues[2].replace(Regex("(?s)<[^>]*>"), " ")).replace(Regex("\\s+"), " ").trim()
+            if (title.isBlank()) null
+            else FoundTorrent(title, "Cine clásico", "Public Domain Torrents", "https://www.publicdomaintorrents.info/nshowmovie.html?movieid=${m.groupValues[1]}")
+        }.distinctBy { it.link }.toList()
+
+    /** La ficha ofrece varias copias; se coge la de más calidad (no las de iPod, PSP o móvil antiguo). */
+    fun pdtTorrent(html: String): String? {
+        val all = Regex("(?i)href\\s*=\\s*(?:\"([^\"]*btdownload[^\"]*)\"|'([^']*btdownload[^']*)'|([^\\s>]*btdownload[^\\s>]*))").findAll(html)
+            .map { m -> unescape(m.groupValues.drop(1).first { it.isNotEmpty() }) }.filter { ".torrent" in it.lowercase() }.toList()
+        val small = Regex("(?i)(_psp|_160|_320|_pocketpc|_pda|_ipod)\\.")
+        return all.firstOrNull { ".avi" in it.lowercase() && !small.containsMatchIn(it) } ?: all.firstOrNull { !small.containsMatchIn(it) } ?: all.firstOrNull()
+    }
+
+    // ---------- Fuentes del usuario ----------
+
+    private fun isTorznab(url: String) = "torznab" in url.lowercase() || URI(url).path.orEmpty().trimEnd('/').endsWith("/api")
+
+    fun own(s: TorrentSource, q: String): List<FoundTorrent> {
+        val w = words(q).ifEmpty { return emptyList() }
+        // Un canal RSS no sabe buscar: se filtra aquí lo que publica.
+        val (url, searches) = when {
+            "{buscar}" in s.url -> s.url.replace("{buscar}", enc(q.trim())) to true
+            isTorznab(s.url) -> withParams(s.url, "t=search&q=" + enc(q.trim())) to true
+            else -> s.url to false
+        }
+        val r = parseFeed(get(url), s.name)
+        return if (searches) r else r.filter { matches(it.title, w) }
+    }
+
+    private fun withParams(url: String, extra: String): String {
+        val base = url.substringBefore('?')
+        val old = url.substringAfter('?', "").split('&').filter { it.isNotBlank() && it.substringBefore('=') !in setOf("t", "q") }
+        return base + "?" + (old + extra).joinToString("&")
+    }
+
+    /** Prueba una fuente nueva. Devuelve el aviso para el usuario; falla si no es un canal válido. */
+    fun check(s: TorrentSource): String {
+        val url = when {
+            "{buscar}" in s.url -> s.url.replace("{buscar}", "a")
+            isTorznab(s.url) -> withParams(s.url, "t=search&q=")
+            else -> s.url
+        }
+        val n = parseFeed(get(url), s.name).size
+        return "«${s.name}» funciona ($n torrents a la vista)"
+    }
+
+    /** Limpia lo escrito: admite «nombre dirección» o solo la dirección. */
+    fun source(name: String, url: String): TorrentSource {
+        var u = url.trim()
+        require(u.isNotEmpty()) { "Falta la dirección" }
+        if (!Regex("(?i)^https?://.*").matches(u)) {
+            require("://" !in u && !u.startsWith("magnet:", true)) { "La dirección tiene que empezar por http:// o https://" }
+            u = "https://$u"
+        }
+        val host = runCatching { URI(u.replace("{buscar}", "a").replace(" ", "%20")).host }.getOrNull()
+        require(!host.isNullOrBlank()) { "Esa dirección no es válida" }
+        return TorrentSource(name.trim().ifBlank { host.removePrefix("www.") }, u.replace(" ", "%20"))
+    }
+
+    fun parseFeed(p: Page, source: String): List<FoundTorrent> {
+        val raw = p.body
+        val start = String(raw, 0, minOf(raw.size, 4000), Charsets.ISO_8859_1)
+        val wrong = "Esa dirección es una página web, no un canal RSS ni Torznab"
+        require(Regex("(?i)<(rss|feed|rdf:RDF|error)[\\s>]").containsMatchIn(start)) { wrong }
+        // Sin definiciones propias: un canal normal no las necesita y sirven para abusos.
+        require("<!DOCTYPE" !in start && "<!ENTITY" !in start) { "El canal no tiene un formato admitido" }
+        val doc = runCatching { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(ByteArrayInputStream(raw)) }
+            .getOrElse { error("El canal está mal formado") }
+        val root = doc.documentElement
+        if (root.tagName == "error") error(root.getAttribute("description").ifBlank { "La fuente ha dado un error" })
+        val nodes = doc.getElementsByTagName("item").let { if (it.length > 0) it else doc.getElementsByTagName("entry") }
+        return (0 until minOf(nodes.length, 500)).mapNotNull { i ->
+            val e = nodes.item(i) as Element
+            val kids = (0 until e.childNodes.length).mapNotNull { e.childNodes.item(it) as? Element }
+            fun kid(tag: String) = kids.firstOrNull { it.tagName.substringAfter(':') == tag }?.textContent?.trim()?.takeIf { it.isNotEmpty() }
+            val attr = kids.filter { it.tagName.endsWith(":attr") }.associate { it.getAttribute("name").lowercase() to it.getAttribute("value") }
+            val encl = kids.firstOrNull { it.tagName == "enclosure" || (it.tagName == "link" && it.getAttribute("rel") == "enclosure") }
+            val enclosure = encl?.let { it.getAttribute("url").ifBlank { it.getAttribute("href") } }?.trim()?.takeIf { it.isNotEmpty() }
+            val link = kid("link") ?: kids.firstOrNull { it.tagName == "link" }?.getAttribute("href")?.takeIf { it.isNotBlank() }
+            val all = listOfNotNull(attr["magneturl"], kid("magnetURI"), enclosure, link, kid("guid"))
+            val hash = (attr["infohash"] ?: kid("infoHash"))?.takeIf { Regex("(?i)[0-9a-f]{40}|[a-z2-7]{32}").matches(it) }
+            val best = all.firstOrNull { it.startsWith("magnet:", true) }
+                ?: all.firstOrNull { ".torrent" in it.lowercase() }
+                ?: enclosure?.takeIf { encl!!.getAttribute("type").let { t -> t.isBlank() || "torrent" in t } }
+                ?: hash?.let { "magnet:?xt=urn:btih:$it" }
+                ?: return@mapNotNull null
+            val title = NameParser.printable(kid("title") ?: return@mapNotNull null)
+            val size = (attr["size"] ?: kid("size") ?: kid("contentLength") ?: encl?.getAttribute("length"))?.toLongOrNull()?.takeIf { it > 0 }
+            val seeds = (attr["seeders"] ?: kid("seeders") ?: kid("seeds"))?.toIntOrNull()
+            FoundTorrent(
+                title,
+                listOfNotNull(size?.let { TorrentManager.size(it) }, seeds?.let { if (it == 1) "lo comparte 1 usuario" else "lo comparten $it usuarios" }).joinToString(" · "),
+                source, if (best.startsWith("magnet:", true)) best else resolve(p.url, best), seeds,
+            )
+        }.sortedByDescending { it.seeds ?: -1 }
+    }
+
+    // ---------- Abrir un resultado ----------
+
+    /** Magnet (texto) o contenido del .torrent (bytes) de un resultado. */
+    fun open(f: FoundTorrent): Pair<String?, ByteArray?> {
+        if (f.link.startsWith("magnet:", true)) return f.link to null
+        var url = f.link
+        if ("nshowmovie.html" in url) {
+            val page = get(url)
+            url = resolve(page.url, pdtTorrent(text(page.body)) ?: error("Esa película ya no tiene torrent"))
+        }
+        val p = get(url)
+        if (p.url.startsWith("magnet:", true)) return p.url to null
+        if (p.body.firstOrNull() != 'd'.code.toByte()) error("La fuente no ha devuelto un torrent")
+        return null to p.body
+    }
+
+    // ---------- Red ----------
+
+    class Page(val url: String, val body: ByteArray)
+
+    private fun resolve(base: String, link: String): String {
+        val l = link.trim().replace(" ", "%20")
+        return runCatching { URI(base.replace(" ", "%20")).resolve(l).toString() }.getOrDefault(l)
+    }
+
+    fun get(start: String): Page {
+        var url = start
+        repeat(6) {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 12_000
+            c.readTimeout = 25_000
+            // A mano: hay que poder pasar de http a https y a un magnet.
+            c.instanceFollowRedirects = false
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (KITTV)")
+            try {
+                val code = c.responseCode
+                val to = c.getHeaderField("Location")
+                if (code in 300..399 && to != null) {
+                    if (to.startsWith("magnet:", true)) return Page(to, ByteArray(0))
+                    url = resolve(url, to)
+                    require(url.startsWith("http://") || url.startsWith("https://")) { "La fuente lleva a una dirección no válida" }
+                    return@repeat
+                }
+                if (code != 200) error(
+                    when (code) {
+                        401, 403 -> "La fuente no permite el acceso (error $code)"
+                        404 -> "Esa dirección no existe (error 404)"
+                        else -> "La fuente no responde bien (error $code)"
+                    },
+                )
+                val out = java.io.ByteArrayOutputStream()
+                c.inputStream.use { i ->
+                    val b = ByteArray(32 * 1024)
+                    while (true) {
+                        val n = i.read(b)
+                        if (n < 0) break
+                        out.write(b, 0, n)
+                        if (out.size() > MAX) error("La respuesta es demasiado grande")
+                    }
+                }
+                return Page(url, out.toByteArray())
+            } finally {
+                c.disconnect()
+            }
+        }
+        error("La fuente da demasiadas vueltas")
+    }
+
+    /** Mensaje entendible de un fallo. */
+    fun why(e: Throwable): String = when (e) {
+        is java.net.SocketTimeoutException -> "no contesta"
+        is java.io.IOException -> "no se puede conectar"
+        is IllegalStateException, is IllegalArgumentException -> e.message?.replaceFirstChar { it.lowercase() } ?: "ha fallado"
+        else -> "respuesta que no se entiende"
+    }
+
+    private fun text(b: ByteArray): String =
+        String(b, Charsets.UTF_8).let { if ('\uFFFD' in it) String(b, charset("windows-1252")) else it }
+
+    private fun unescape(s: String) = s
+        .replace("&quot;", "\"").replace("&#39;", "'").replace("&#039;", "'").replace("&apos;", "'")
+        .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}

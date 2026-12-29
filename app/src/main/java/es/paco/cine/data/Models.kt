@@ -137,6 +137,9 @@ data class ServerConfig(
     val torrentSave: Boolean = true,
     /** Escribirlo en el disco según llega, sin que tenga que caber en el Fire Stick. */
     val torrentDirect: Boolean = true,
+    /** Fuentes del buscador de torrents: las del usuario y las de serie que ha apagado. */
+    val torrentSources: List<TorrentSource> = emptyList(),
+    val torrentOff: List<String> = emptyList(),
 )
 
 /** Something that can be played: a movie or an episode. */

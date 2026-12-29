@@ -294,6 +294,13 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
+        item {
+            SettingRow("Buscar torrents") {
+                Pill("Fuentes de torrents", onClick = { vm.navigate(Screen.TorrentSources) })
+                val n = es.paco.cine.data.TorrentSearch.sources(cfg).size
+                Text(if (n == 1) "1 activa" else "$n activas", color = TextDim, fontSize = 14.sp)
+            }
+        }
         if (cfg.availableShares.isNotEmpty()) {
             item {
                 SettingRow("Carpetas del disco") {
