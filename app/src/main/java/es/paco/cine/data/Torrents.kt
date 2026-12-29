@@ -463,12 +463,14 @@ class TorrentManager(
     private fun pump() {
         val now = System.currentTimeMillis()
         val play = playing
+        // Al limpiar se cierra el torrent: no hacerlo si se está viendo otro vídeo (capítulo) suyo.
+        fun inUse(j: TorrentJob) = uploading == j.key || play?.startsWith("$PREFIX${j.id}/") == true
         // Sin guardar en el disco, lo visto se borra a los 10 minutos de salir.
         if (!saveOn()) {
-            _state.value.jobs.filter { it.key != play && now - (lastPlayed[it.key] ?: 0) > KEEP_MS && uploading != it.key }.forEach { cancel(it.key) }
+            _state.value.jobs.filter { !inUse(it) && now - (lastPlayed[it.key] ?: 0) > KEEP_MS }.forEach { cancel(it.key) }
         }
         // Ya guardado y sin verse: fuera del Fire Stick.
-        _state.value.jobs.filter { it.key in _state.value.saved && it.key != play && uploading != it.key }.forEach { cancel(it.key) }
+        _state.value.jobs.filter { it.key in _state.value.saved && !inUse(it) }.forEach { cancel(it.key) }
 
         val jobs = _state.value.jobs
         // Primero lo que se está viendo; si no, lo pendiente por orden.
@@ -554,7 +556,10 @@ class TorrentManager(
                 }
                 val files = (listOf(video.path) + subs).map { File(base, it) to it }
                 check(files.first().first.length() == video.size) { "El archivo no está completo" }
-                upload(files, item, video, destOf(item)) { f -> show(job.key, TorrentLive("Guardando en el disco… ${(f * 100).toInt()} %", f)) }
+                upload(files, item, video, destOf(item)) { f ->
+                    check(_state.value.jobs.any { it.key == job.key }) { "cancelado" }
+                    show(job.key, TorrentLive("Guardando en el disco… ${(f * 100).toInt()} %", f))
+                }
             }
             r.onSuccess { path ->
                 if (_state.value.jobs.any { it.key == job.key }) {
@@ -563,6 +568,7 @@ class TorrentManager(
                 }
                 runCatching { onSaved(job.key, path) }
             }.onFailure {
+                if (_state.value.jobs.none { it.key == job.key }) { show(job.key, null); return@onFailure }
                 retryAt[job.key] = System.currentTimeMillis() + RETRY_MS
                 // Si falta el archivo temporal, hay que descargarlo otra vez.
                 if (!File(base, video.path).exists()) edit { s -> s.copy(jobs = s.jobs.map { j -> if (j.key == job.key) j.copy(done = false) else j }) }
@@ -585,8 +591,12 @@ class TorrentManager(
             openHandle(item)
             if (missingSpace(key, video.size) > 0) {
                 // Hacer sitio: los datos de otras descargas a medias se pueden volver a bajar.
+                val copied = _state.value.jobs.filter { it.key != key && it.key != uploading && it.key in _state.value.saved }.map { it.key }
+                edit { s -> s.copy(jobs = s.jobs.filter { it.key !in copied }) }
+                timer.submit { copied.forEach { k -> show(k, null); dropData(k) } }.get(20, TimeUnit.SECONDS)
                 val others = _state.value.jobs.filter { it.key != key && it.key != uploading && !it.done }.map { it.key }
                 timer.submit { others.forEach { k -> runCatching { closeOther(k, item.id) } } }.get(20, TimeUnit.SECONDS)
+                openHandle(item)
             }
             val lack = missingSpace(key, video.size)
             if (lack > 0) return "Este vídeo ocupa ${size(video.size)} y no cabe en el Fire Stick: faltan ${size(lack)} libres."

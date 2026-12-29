@@ -111,7 +111,7 @@ fun TorrentsContent(vm: AppViewModel) {
             }
             state.items.forEach { t ->
                 item("t:" + t.id) {
-                    TorrentHeader(vm, t, saves, live[t.id]) {
+                    TorrentHeader(vm, t, saves, state.dest[t.id] ?: vm.torrents.destOf(t), live[t.id]) {
                         ask = Ask(
                             "¿Quitar este torrent?",
                             NameParser.printable(t.name) + "\n\n" +
@@ -160,7 +160,7 @@ private fun JobRow(vm: AppViewModel, j: TorrentJob, canMove: Boolean, live: Torr
 }
 
 @Composable
-private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, live: TorrentLive?, onRemove: () -> Unit) {
+private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, dest: String, live: TorrentLive?, onRemove: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(NameParser.printable(t.name), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val msg = when {
@@ -172,7 +172,6 @@ private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, live
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (t.pending && (live == null || live.error)) Pill("Buscar otra vez", onClick = { vm.torrents.resolve(t.id) })
             if (saves && !t.pending) {
-                val dest = vm.torrents.destOf(t)
                 CycleChip("Guardar en", listOf("Películas", "Series"), if (dest == "series") "Series" else "Películas") {
                     vm.torrents.setDest(t.id, if (it == "Series") "series" else "movies")
                 }
