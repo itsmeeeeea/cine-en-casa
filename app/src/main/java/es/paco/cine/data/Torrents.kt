@@ -238,6 +238,9 @@ class TorrentManager(
     /** Lo que ha pasado con un torrent recibido, para contarlo a quien lo mandó. */
     class Received(val id: String, val text: String)
 
+    /** Vuelve a buscar el contenido de los enlaces que se quedaron a medias (Fire Stick apagado, nadie compartiendo). */
+    fun resumeAuto() = _state.value.items.filter { it.pending && it.id in _state.value.auto }.forEach { resolve(it.id) }
+
     fun collected(key: String) = key in _state.value.collected
     fun collect(key: String) = edit { it.copy(collected = it.collected + key) }
     /** Hay enlaces marcados para descargar cuyo contenido se está buscando. */

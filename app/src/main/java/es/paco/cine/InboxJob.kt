@@ -39,7 +39,7 @@ class InboxJob : JobService() {
             val t = System.currentTimeMillis()
             runCatching {
                 // Solo con crear el gestor siguen las descargas pendientes (TorrentService lo mantiene despierto).
-                repo.torrents
+                repo.torrents.resumeAuto()
                 if (es.paco.cine.data.Drive.enabled(repo.config.value)) {
                     // Recién encendido puede tardar en haber red.
                     while (!stopped && System.currentTimeMillis() - t < 4 * 60_000 && (repo.driveInbox.lastOk < t || repo.torrents.resolving)) {
