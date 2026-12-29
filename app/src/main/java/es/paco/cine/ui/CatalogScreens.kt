@@ -82,7 +82,7 @@ fun CatalogScreen(vm: AppViewModel) {
                 val film = films[f.id]
                 Column(Modifier.width(130.dp)) {
                     PosterCard(
-                        film?.title ?: f.title, tmdbImage(film?.poster, "w342") ?: "https://archive.org/services/img/${f.id}",
+                        film?.title ?: f.title, tmdbImage(film?.poster, "w342"),
                         onClick = { vm.navigate(Screen.CatalogDetail(f)) }, onFocused = { vm.catalogFocus = f.id },
                         modifier = if (f.id == vm.catalogFocus) Modifier.focusRequester(back) else Modifier,
                     )

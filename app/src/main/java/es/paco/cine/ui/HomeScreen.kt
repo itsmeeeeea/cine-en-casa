@@ -342,7 +342,7 @@ private fun ContinueCard(title: String, subtitle: String, image: String?, progre
     Column(Modifier.width(272.dp)) {
         FocusBox(onClick = onClick, onFocused = onFocused, modifier = modifier.width(272.dp).height(144.dp), focusedScale = 1.04f) {
             Box(Modifier.fillMaxSize().background(Surface1)) {
-                if (image != null) AsyncImage(image, title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                PosterImage(image, title)
                 if (progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
             }
         }
@@ -363,11 +363,7 @@ fun ItemPoster(vm: AppViewModel, item: Any, modifier: Modifier = Modifier, onFoc
     val progress = (item as? Movie)?.let { prog[it.path]?.takeIf { p -> p.inProgress }?.fraction }
     FocusBox(onClick = onClick, onFocused = onFocused, modifier = modifier.width(120.dp).height(180.dp), focusedScale = 1.06f) {
         Box(Modifier.fillMaxSize().background(Surface1)) {
-            if (poster != null) AsyncImage(poster, title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
-                Text(title, color = Color.White, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
-            }
+            PosterImage(poster, title)
             if (item is Movie && item.is4k) Tag("4K", Modifier.align(Alignment.TopStart).padding(4.dp), Accent)
             if (item is Movie && prog[item.path]?.watched == true) Tag("✓", Modifier.align(Alignment.TopEnd).padding(4.dp))
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))

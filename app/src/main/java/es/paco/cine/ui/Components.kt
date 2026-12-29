@@ -1,5 +1,9 @@
 package es.paco.cine.ui
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -172,6 +176,38 @@ fun TvButton(
     }
 }
 
+/** Carátula; si no hay, o mientras no carga o falla, el nombre en grande en su hueco. */
+@Composable
+fun PosterImage(poster: String?, title: String) {
+    var loaded by remember(poster) { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        if (!loaded) PosterTitle(title)
+        if (poster != null) AsyncImage(
+            model = poster, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            onSuccess = { loaded = true }, onError = { loaded = false },
+        )
+    }
+}
+
+/** El nombre con la letra más grande que quepa en el hueco sin partir palabras. */
+@Composable
+fun PosterTitle(title: String) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 22.dp), contentAlignment = Alignment.Center) {
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        val style = remember(title, w, h) {
+            fun of(size: Int) = TextStyle(color = Color.White, fontSize = size.sp, lineHeight = (size * 1.15f).sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            val word = title.split(' ').maxByOrNull { it.length }.orEmpty()
+            of((30 downTo 13).firstOrNull { size ->
+                measurer.measure(word, of(size), softWrap = false).size.width <= w &&
+                    measurer.measure(title, of(size), constraints = Constraints(maxWidth = w)).size.height <= h
+            } ?: 13)
+        }
+        Text(title, style = style, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 fun PosterCard(
     title: String,
@@ -186,14 +222,7 @@ fun PosterCard(
 ) {
     FocusBox(onClick = onClick, onFocused = onFocused, modifier = modifier.width(width).height(width * 1.5f)) {
         Box(Modifier.fillMaxSize().background(Surface1)) {
-            if (poster != null) {
-                AsyncImage(model = poster, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Text(
-                    title, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).padding(8.dp),
-                )
-            }
+            PosterImage(poster, title)
             if (watched) Tag("✓ Vista", Modifier.align(Alignment.TopEnd).padding(4.dp))
             if (badge != null) Tag(badge, Modifier.align(Alignment.TopStart).padding(4.dp), Accent)
             if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
