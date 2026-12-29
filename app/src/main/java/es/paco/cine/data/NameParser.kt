@@ -24,6 +24,26 @@ object NameParser {
 
     fun ext(name: String) = name.substringAfterLast('.', "").lowercase()
     fun baseName(name: String) = name.substringBeforeLast('.')
+    /**
+     * Película o serie a partir de los nombres de un torrent: "movies", "series" o null si hay duda
+     * (regla de Paco: decidirlo solo y preguntar solo cuando no esté claro).
+     */
+    fun guessRole(torrentName: String, videos: List<String>): String? {
+        if (videos.isEmpty()) return null
+        val season = Regex("""(?i)(?<![\p{L}\p{N}])(temporadas?|seasons?|miniserie|s\d{1,2})(?![\p{L}\p{N}])""")
+        val texts = videos + torrentName
+        if (videos.any { parseEpisode(it.split('/')) != null } || texts.any { season.containsMatchIn(it) }) return "series"
+        // La misma película en varios formatos (Internet Archive) y las muestras cuentan una vez.
+        val titles = videos.map { v -> normalize(baseName(v.substringAfterLast('/')).replace(Regex("(?i)(_512kb|\\.ia|_edit|_archive)$"), "")) }
+            .filterNot { Regex("""\b(sample|muestra|trailer)\b""").containsMatchIn(it) }.distinct()
+        // Pistas de que es un capítulo suelto o numerado, sin decirlo del todo.
+        val chapter = Regex("""(?i)(?<![\p{L}])(cap|capitulo|capítulo|episodio|episode|ep|chapter|parte?|e)[ ._-]*\d{1,3}(?![\p{L}\p{N}])""")
+        if (titles.size <= 1) return if (videos.any { chapter.containsMatchIn(it.substringAfterLast('/')) }) null else "movies"
+        // Varios vídeos: cada uno con su año es un lote de películas; si no, puede ser una serie.
+        val years = videos.mapNotNull { parseTitleYear(baseName(it.substringAfterLast('/'))).year }
+        return if (years.size == videos.size && years.distinct().size > 1) "movies" else null
+    }
+
     fun baseNameIfVideo(name: String) = if (ext(name) in VIDEO_EXT) baseName(name) else name
     fun isVideo(name: String) = ext(name) in VIDEO_EXT && !name.startsWith(".")
     fun isSub(name: String) = ext(name) in SUB_EXT

@@ -21,9 +21,9 @@ class PhoneConfigServer(
     /** Torrents mandados desde el móvil: (contenido, "movies"/"series"/null) → texto de respuesta. */
     @Volatile var onTorrent: ((ByteArray, String?) -> String)? = null
     @Volatile var onMagnet: ((String, String?) -> String)? = null
-    /** Búsqueda escrita en el móvil, y fuente nueva (nombre, dirección). */
+    /** Búsqueda escrita en el móvil, y dirección de una fuente nueva. */
     @Volatile var onSearch: ((String) -> String)? = null
-    @Volatile var onSource: ((String, String) -> String)? = null
+    @Volatile var onSource: ((String) -> String)? = null
 
     fun address(): String? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList()
@@ -115,7 +115,7 @@ class PhoneConfigServer(
             when {
                 target.startsWith("/torrent/magnet") -> onMagnet!!(text, dest)
                 target.startsWith("/torrent/search") -> onSearch!!(text.take(200))
-                target.startsWith("/torrent/source") -> onSource!!(text.substringBefore('\n').removePrefix("n:"), text.substringAfter('\n', "").trim())
+                target.startsWith("/torrent/source") -> onSource!!(text)
                 else -> onTorrent!!(body, dest)
             }
         }
@@ -138,10 +138,9 @@ button{margin-top:12px;width:100%;padding:14px;font-size:17px;font-weight:600;bo
 <button onclick="send('/torrent/magnet',val('m'),'m')">Añadir enlace</button>
 <label for="f">O un archivo .torrent</label><input id="f" type="file">
 <button onclick="var f=document.getElementById('f').files[0];f?send('/torrent/file',f):say('Elige antes un archivo',0)">Añadir archivo</button>
-<h2>Añadir una fuente</h2>
-<label for="sn">Nombre (opcional)</label><input id="sn">
-<label for="su">Dirección del canal RSS o Torznab</label><input id="su" inputmode="url" autocapitalize="none" autocorrect="off">
-<button onclick="send('/torrent/source',val('su')&&'n:'+val('sn')+'\n'+val('su'),'su')">Añadir fuente</button>
+<h2 id="fuente">Añadir una fuente</h2>
+<label for="su">Pega la dirección de la web o de su canal RSS o Torznab</label><input id="su" inputmode="url" autocapitalize="none" autocorrect="off">
+<button onclick="send('/torrent/source',val('su'),'su')">Añadir fuente</button>
 <div id="r" role="status"></div>
 <p><small>Usa solo contenido libre o del que tengas derechos. Mientras se descarga, tu dirección IP es visible para quienes comparten el archivo.</small></p>
 <script>
@@ -188,6 +187,7 @@ ${fixSection()}
 <label>Usuario del disco (vacío = invitado)</label><input name="user" value="${esc(c.user)}">
 <label>Contraseña del disco (vacío = no cambiar)</label><input name="password" type="password">
 <label>Clave de TMDB (carátulas)</label><input name="tmdb" value="${esc(c.tmdbKey)}">
+<h3>Torrents</h3><p><a href="/torrent#fuente" style="color:#9ad">Buscar torrents y añadir fuentes</a></p>
 <h3 id="drive">Google Drive</h3>
 ${Drive.serviceEmail(c)?.let { "<p class=ok>Conectado. Comparte cada carpeta de Drive (como lector) con:<br><b style=\"user-select:all\">${esc(it)}</b></p>" } ?: "<small>Elige el archivo .json de la clave de la cuenta de servicio de Google.</small>"}
 <label>Clave de la cuenta de servicio (.json)</label><input type="file" accept=".json,application/json" onchange="var r=new FileReader();r.onload=function(){document.getElementById('sa').value=r.result};r.readAsText(this.files[0])">

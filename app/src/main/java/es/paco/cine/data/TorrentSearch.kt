@@ -150,6 +150,53 @@ object TorrentSearch {
         return base + "?" + (old + extra).joinToString("&")
     }
 
+    /**
+     * Fuente a partir de lo que se pegue: un canal, un servicio Torznab o la dirección normal de una web
+     * que anuncie su canal o su buscador. Devuelve la fuente y el aviso para el usuario.
+     */
+    fun discover(input: String): Pair<TorrentSource, String> {
+        val s = source("", input)
+        if ("{buscar}" in s.url || isTorznab(s.url)) return s to check(s)
+        val p = get(s.url)
+        if (isFeed(p)) {
+            require(feedOk(p)) { "Ese canal no lleva torrents" }
+            return s to check(s)
+        }
+        for (u in announced(p)) {
+            val f = TorrentSource(s.name, u)
+            val ok = runCatching { get(if ("{buscar}" in u) u.replace("{buscar}", "a") else u).let { isFeed(it) && feedOk(it) } }.getOrDefault(false)
+            if (ok) return f to "«${s.name}» funciona: " + if ("{buscar}" in u) "KITTV usará el buscador de la web" else "KITTV ha encontrado su canal de novedades"
+        }
+        error("Esa web no ofrece un canal RSS con torrents ni un buscador que KITTV pueda usar. Prueba con la dirección de su RSS, si la tiene")
+    }
+
+    private fun isFeed(p: Page) =
+        Regex("(?i)<(rss|feed|rdf:RDF|error)[\\s>]").containsMatchIn(String(p.body, 0, minOf(p.body.size, 4000), Charsets.ISO_8859_1))
+
+    /** Con torrents, o vacío (puede no tener nada hoy). */
+    private fun feedOk(p: Page) = parseFeed(p, "").isNotEmpty() || !Regex("<(item|entry)[\\s>]").containsMatchIn(String(p.body, Charsets.ISO_8859_1))
+
+    /** Buscador y canales que la propia web anuncia en su cabecera, y sus enlaces a RSS. */
+    fun announced(p: Page): List<String> {
+        val html = text(p.body)
+        fun attr(tag: String, name: String) = Regex("(?i)\\b$name\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))").find(tag)?.let { m -> unescape(m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty()) }.orEmpty()
+        val links = Regex("(?i)<link\\b[^>]*>").findAll(html).map { it.value }.toList()
+        val search = links.filter { "opensearch" in attr(it, "type").lowercase() }.take(2).flatMap { l ->
+            runCatching {
+                val d = get(resolve(p.url, attr(l, "href")))
+                Regex("(?i)<(?:\\w+:)?Url\\b[^>]*>").findAll(text(d.body)).map { it.value }
+                    .filter { u -> attr(u, "type").lowercase().let { "rss" in it || "atom" in it } }
+                    .map { attr(it, "template") }.filter { "{searchTerms}" in it }
+                    .map { t -> resolve(d.url, t.replace("{searchTerms}", "KITTVBUSCAR").replace(Regex("\\{[^}]*\\}"), "")).replace("KITTVBUSCAR", "{buscar}") }.toList()
+            }.getOrDefault(emptyList())
+        }
+        val feeds = links.filter { l -> attr(l, "type").lowercase().let { "rss" in it || "atom" in it } }.map { attr(it, "href") }
+        val anchors = Regex("(?i)<a\\b[^>]*>").findAll(html).map { attr(it.value, "href") }
+            .filter { Regex("(?i)(rss|feed|atom)").containsMatchIn(it) && !it.startsWith("javascript:", true) }.toList()
+        return (search + (feeds + anchors).filter { it.isNotBlank() }.map { resolve(p.url, it) })
+            .filter { it.startsWith("http://") || it.startsWith("https://") }.distinct().take(6)
+    }
+
     /** Prueba una fuente nueva. Devuelve el aviso para el usuario; falla si no es un canal válido. */
     fun check(s: TorrentSource): String {
         val url = when {

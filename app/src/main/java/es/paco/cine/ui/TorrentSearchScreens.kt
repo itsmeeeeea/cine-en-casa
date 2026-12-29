@@ -36,8 +36,8 @@ import es.paco.cine.data.TorrentSearch
 import kotlinx.coroutines.launch
 
 @Composable
-private fun PhoneColumn(vm: AppViewModel, text: String) {
-    val url = remember { vm.phoneServer.address()?.let { "$it/torrent" } }
+private fun PhoneColumn(vm: AppViewModel, text: String, anchor: String = "") {
+    val url = remember { vm.phoneServer.address()?.let { "$it/torrent$anchor" } }
     Column(Modifier.width(210.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (url != null) {
             QrCode(url, 150)
@@ -102,7 +102,6 @@ fun TorrentSearchScreen(vm: AppViewModel) {
 fun TorrentSourcesScreen(vm: AppViewModel) {
     val cfg by vm.config.collectAsState()
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -117,14 +116,14 @@ fun TorrentSourcesScreen(vm: AppViewModel) {
         busy = true
         msg = "Comprobando la dirección…"
         scope.launch {
-            val (ok, text) = vm.addTorrentSource(name, url)
+            val (ok, text) = vm.addTorrentSource(url)
             msg = text
-            if (ok) { name = ""; url = "" }
+            if (ok) url = ""
             busy = false
         }
     }
     Row(Modifier.fillMaxSize().padding(start = 64.dp, top = 32.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-        PhoneColumn(vm, "Escanéalo para pegar la dirección desde el móvil (misma wifi), con esta pantalla abierta.")
+        PhoneColumn(vm, "Lo más cómodo: escanéalo, pega la dirección en el móvil (misma wifi) y pulsa Añadir, con esta pantalla abierta.", "#fuente")
         LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(end = 56.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text("Fuentes de torrents", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
             item { Text("De cine clásico y de dominio público", color = TextDim, fontSize = 15.sp) }
@@ -149,8 +148,7 @@ fun TorrentSourcesScreen(vm: AppViewModel) {
                 }
             }
             item { Text("Añadir una", color = TextDim, fontSize = 15.sp) }
-            item { TvTextField("Nombre (opcional)", name, { name = it }, Modifier.width(420.dp)) }
-            item { TvTextField("Dirección del canal RSS o Torznab", url, { url = it }, Modifier.fillMaxWidth(), onDone = { add() }) }
+            item { TvTextField("Dirección de la web, o de su canal RSS o Torznab", url, { url = it }, Modifier.fillMaxWidth(), onDone = { add() }) }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Pill(if (busy) "Comprobando…" else "Añadir", onClick = { add() })
@@ -159,7 +157,7 @@ fun TorrentSourcesScreen(vm: AppViewModel) {
             }
             item {
                 Text(
-                    "Vale un canal RSS de torrents, un servicio Torznab o una dirección con {buscar} donde va el título. Una página web normal no sirve. " +
+                    "Si pones la dirección normal de una web, KITTV busca el canal RSS o el buscador que anuncie. Si no tiene, no se puede usar. " +
                         "Lo que descargues de tus fuentes es responsabilidad tuya: usa contenido libre o del que tengas derechos.",
                     color = Color(0xFF8A8A92), fontSize = 13.sp, lineHeight = 18.sp,
                 )

@@ -356,8 +356,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             "Buscando «$q» en la tele"
         }
-        phoneServer.onSource = { name, url ->
-            val (ok, text) = kotlinx.coroutines.runBlocking { addTorrentSource(name, url) }
+        phoneServer.onSource = { url ->
+            val (ok, text) = kotlinx.coroutines.runBlocking { addTorrentSource(url) }
             require(ok) { text }
             text
         }
@@ -415,19 +415,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Comprueba y guarda una fuente propia. Devuelve si se ha guardado y el texto para el usuario. */
-    suspend fun addTorrentSource(name: String, url: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+    suspend fun addTorrentSource(url: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         runCatching {
-            val s = es.paco.cine.data.TorrentSearch.source(name, url)
+            val (s, text) = es.paco.cine.data.TorrentSearch.discover(url)
             require(config.value.torrentSources.none { it.url == s.url }) { "Esa fuente ya está en la lista" }
-            val text = try {
-                "Añadida: " + es.paco.cine.data.TorrentSearch.check(s)
-            } catch (e: java.io.IOException) {
-                // Puede estar apagada ahora: se guarda y se avisa.
-                "Añadida «${s.name}», pero ahora mismo " + es.paco.cine.data.TorrentSearch.why(e)
-            }
-            repo.saveConfig(config.value.let { it.copy(torrentSources = it.torrentSources + s) })
-            text
-        }.fold({ true to it }, { false to (it.message ?: "No se ha podido añadir") })
+            // Dos de la misma web: distinguirlas.
+            val same = config.value.torrentSources.map { it.name }.toSet()
+            val name = (listOf(s.name) + (2..99).map { "${s.name} ($it)" }).first { it !in same }
+            repo.saveConfig(config.value.let { it.copy(torrentSources = it.torrentSources + s.copy(name = name)) })
+            "Añadida. $text"
+        }.fold({ true to it }, { false to es.paco.cine.data.TorrentSearch.why(it).replaceFirstChar { c -> c.uppercase() } })
     }
 
     /** Mira si hay .torrent nuevos en el disco (al entrar en Torrents). */

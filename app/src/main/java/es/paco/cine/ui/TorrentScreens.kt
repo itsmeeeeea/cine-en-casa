@@ -67,6 +67,30 @@ fun ConfirmDialog(title: String, text: String, action: String, onConfirm: () -> 
     }
 }
 
+/** ¿Película o serie? Solo cuando el nombre no lo deja claro. Atrás = no hacer nada. */
+@Composable
+private fun DestDialog(name: String, dirs: Map<String, String>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        CineTheme {
+            Column(
+                Modifier.width(520.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1E1E22)).padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text("¿Es una película o una serie?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(NameParser.printable(name) + "\n\nPor el nombre no está claro. Se guardará en la carpeta que elijas.", color = TextDim, fontSize = 16.sp, lineHeight = 22.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Pill("Película", onClick = { onDismiss(); onPick("movies") }, focusRequester = first)
+                    Pill("Serie", onClick = { onDismiss(); onPick("series") })
+                    Pill("Cancelar", onClick = onDismiss)
+                }
+                if (dirs.size == 2) Text("Películas: ${dirs["movies"]}   ·   Series: ${dirs["series"]}", color = Color(0xFF8A8A92), fontSize = 13.sp)
+            }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+        }
+    }
+}
+
 private class Ask(val title: String, val text: String, val action: String, val run: () -> Unit)
 
 /** KITTV → Torrents: lista de descargas y vídeos de cada torrent. Sirve para todas las skins. */
@@ -87,6 +111,10 @@ fun TorrentsContent(vm: AppViewModel) {
         vm.refreshTorrents()
         onDispose { vm.phoneServer.stop() }
     }
+    var unsure by remember { mutableStateOf<Pair<TorrentItem, () -> Unit>?>(null) }
+    // Antes de guardar nada tiene que estar claro si va a Películas o a Series.
+    fun decided(t: TorrentItem, run: () -> Unit) { if (!saves || vm.torrents.knownDest(t) != null) run() else unsure = t to run }
+    unsure?.let { (t, run) -> DestDialog(t.name, dirs, { vm.torrents.setDest(t.id, it); run() }) { unsure = null } }
     ask?.let { a -> ConfirmDialog(a.title, a.text, a.action, a.run) { ask = null } }
 
     Row(Modifier.fillMaxSize().padding(start = 64.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
@@ -114,7 +142,7 @@ fun TorrentsContent(vm: AppViewModel) {
             }
             state.items.forEach { t ->
                 item("t:" + t.id) {
-                    TorrentHeader(vm, t, saves, state.dest[t.id] ?: vm.torrents.destOf(t), dirs, live[t.id]) {
+                    TorrentHeader(vm, t, saves, state.dest[t.id] ?: vm.torrents.knownDest(t), dirs, live[t.id]) {
                         ask = Ask(
                             "¿Quitar este torrent?",
                             NameParser.printable(t.name) + "\n\n" +
@@ -129,8 +157,8 @@ fun TorrentsContent(vm: AppViewModel) {
                     val savedPath = state.saved[key]
                     VideoRow(
                         t, v, live[key], savedPath != null, prog[savedPath ?: key]?.takeIf { it.inProgress }?.fraction,
-                        onPlay = { vm.playTorrent(ctx, t, v) },
-                        onDownload = if (saves && savedPath == null && state.jobs.none { it.key == key }) ({ vm.torrents.enqueue(key) }) else null,
+                        onPlay = { if (savedPath != null) vm.playTorrent(ctx, t, v) else decided(t) { vm.playTorrent(ctx, t, v) } },
+                        onDownload = if (saves && savedPath == null && state.jobs.none { it.key == key }) ({ decided(t) { vm.torrents.enqueue(key) } }) else null,
                         onDelete = if (savedPath != null) ({
                             ask = Ask("¿Borrar del disco?", "Se borrará para siempre este archivo:\n${NameParser.printable(savedPath)}", "Borrar") { vm.deleteTorrentVideo(key) }
                         }) else null,
@@ -163,7 +191,7 @@ private fun JobRow(vm: AppViewModel, j: TorrentJob, canMove: Boolean, live: Torr
 }
 
 @Composable
-private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, dest: String, dirs: Map<String, String>, live: TorrentLive?, onRemove: () -> Unit) {
+private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, dest: String?, dirs: Map<String, String>, live: TorrentLive?, onRemove: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(NameParser.printable(t.name), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val msg = when {
@@ -175,14 +203,14 @@ private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, dest
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (t.pending && (live == null || live.error)) Pill("Buscar otra vez", onClick = { vm.torrents.resolve(t.id) })
             if (saves && !t.pending) {
-                CycleChip("Guardar en", listOf("Películas", "Series"), if (dest == "series") "Series" else "Películas") {
+                CycleChip("Guardar en", listOf("Películas", "Series"), when (dest) { "series" -> "Series"; "movies" -> "Películas"; else -> "¿?" }) {
                     vm.torrents.setDest(t.id, if (it == "Series") "series" else "movies")
                 }
             }
             Pill("Quitar", onClick = onRemove)
             val dir = dirs[dest]
-            if (saves && !t.pending && dir != null) {
-                Text("Irá a " + dir.replace("/", " / "), color = TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (saves && !t.pending && (dir != null || dest == null)) {
+                Text(if (dir != null) "Irá a " + dir.replace("/", " / ") else "Te lo preguntará al descargar", color = TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
         }
     }

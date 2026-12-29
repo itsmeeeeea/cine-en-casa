@@ -196,10 +196,11 @@ class TorrentManager(
     }
 
     /** Dónde se guarda: "movies" o "series". */
-    fun destOf(item: TorrentItem): String = _state.value.dest[item.id] ?: guessDest(item)
+    fun destOf(item: TorrentItem): String = knownDest(item) ?: "movies"
 
-    private fun guessDest(item: TorrentItem): String =
-        if (item.videos.any { NameParser.parseEpisode(it.path.split('/')) != null } || Regex("""(?i)\b(temporada|season|s\d{1,2})\b""").containsMatchIn(item.name)) "series" else "movies"
+    /** Lo elegido o lo que se deduce del nombre; null si hay que preguntar antes de guardar. */
+    fun knownDest(item: TorrentItem): String? =
+        _state.value.dest[item.id] ?: NameParser.guessRole(item.name, item.videos.map { it.path })
 
     fun setDest(id: String, role: String) = edit { it.copy(dest = it.dest + (id to role)) }
 
