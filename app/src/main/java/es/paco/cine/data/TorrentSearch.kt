@@ -229,6 +229,11 @@ object TorrentSearch {
     fun discover(input: String): Pair<TorrentSource, String> {
         val s = source("", input)
         if ("{buscar}" in s.url || isTorznab(s.url)) return s to check(s)
+        // Una colección de Internet Archive no anuncia su canal, pero lo tiene.
+        archiveId(s.url)?.let { id ->
+            val f = TorrentSource(s.name, "https://archive.org/services/collection-rss.php?collection=$id")
+            if (runCatching { get(f.url).let { isFeed(it) && parseFeed(it, "").isNotEmpty() } }.getOrDefault(false)) return f to "«${s.name}» funciona: KITTV ha encontrado su canal de novedades"
+        }
         val p = get(s.url)
         if (isFeed(p)) {
             require(feedOk(p)) { "Ese canal no lleva torrents" }
@@ -241,6 +246,10 @@ object TorrentSearch {
         }
         error("Esa web no ofrece un canal RSS con torrents ni un buscador que KITTV pueda usar. Prueba con la dirección de su RSS, si la tiene")
     }
+
+    /** Identificador de una ficha (o colección) de Internet Archive. */
+    private fun archiveId(url: String): String? =
+        Regex("(?i)^https?://(?:www\\.)?archive\\.org/details/([\\w.-]+)/?(?:[?#].*)?$").find(url.trim())?.groupValues?.get(1)
 
     private fun isFeed(p: Page) =
         Regex("(?i)<(rss|feed|rdf:RDF|error)[\\s>]").containsMatchIn(String(p.body, 0, minOf(p.body.size, 4000), Charsets.ISO_8859_1))
@@ -315,13 +324,16 @@ object TorrentSearch {
             val link = kid("link") ?: kids.firstOrNull { it.tagName == "link" }?.getAttribute("href")?.takeIf { it.isNotBlank() }
             val all = listOfNotNull(attr["magneturl"], kid("magnetURI"), enclosure, link, kid("guid"))
             val hash = (attr["infohash"] ?: kid("infoHash"))?.takeIf { Regex("(?i)[0-9a-f]{40}|[a-z2-7]{32}").matches(it) }
+            // Los canales de Internet Archive solo enlazan la ficha; el torrent de cada una está siempre en el mismo sitio.
+            val archive = link?.let { archiveId(it) }?.let { "https://archive.org/download/$it/${it}_archive.torrent" }
             val best = all.firstOrNull { it.startsWith("magnet:", true) }
                 ?: all.firstOrNull { ".torrent" in it.lowercase() }
                 ?: enclosure?.takeIf { encl!!.getAttribute("type").let { t -> t.isBlank() || "torrent" in t } }
                 ?: hash?.let { "magnet:?xt=urn:btih:$it" }
+                ?: archive
                 ?: return@mapNotNull null
             val title = NameParser.printable(kid("title") ?: return@mapNotNull null)
-            val size = (attr["size"] ?: kid("size") ?: kid("contentLength") ?: encl?.getAttribute("length"))?.toLongOrNull()?.takeIf { it > 0 }
+            val size = (attr["size"] ?: kid("size") ?: kid("contentLength") ?: encl?.getAttribute("length"))?.toLongOrNull()?.takeIf { it > 0 && best != archive }
             val seeds = (attr["seeders"] ?: kid("seeders") ?: kid("seeds"))?.toIntOrNull()
             FoundTorrent(
                 title,
