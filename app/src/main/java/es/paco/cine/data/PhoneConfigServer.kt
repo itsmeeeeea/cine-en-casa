@@ -148,7 +148,7 @@ function say(t,ok){var r=document.getElementById('r');r.style.display='block';r.
 function val(i){return document.getElementById(i).value.trim()}
 function send(u,b,i){if(!b){say('Falta escribir algo',0);return}
 say('Un momento…',1);
-fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok);if(x.ok&&i&&i!='q')document.getElementById(i).value=''})}).catch(function(){say('La tele no responde. Deja abierta la pantalla Torrents.',0)})}
+fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok);if(x.ok&&i&&i!='q')document.getElementById(i).value=''})}).catch(function(){say('KITTV no contesta. En la tele, abre KITTV y entra en Torrents (tiene que verse el código QR). Luego vuelve a pulsar aquí: lo que has escrito no se borra.',0)})}
 </script></body></html>
 """
 
