@@ -429,12 +429,16 @@ class TorrentManager(
     @Volatile private var directKey: String? = null
     private val directLock = Any()
 
-    /** Este Fire Stick sabe liberar espacio a trozos (se comprueba una vez). */
-    private val canPunch by lazy {
-        val f = File(tmpDir, "prueba-${System.nanoTime()}")
-        runCatching { f.writeBytes(ByteArray(64 * 1024)); free(f, 0, 32 * 1024) }.getOrDefault(false).also { wipe(f) }
+    private fun canDirect() = saveOn() && directOn() && store != null
+
+    /** Pasa a descarga directa un vídeo que no cabe entero en el Fire Stick. En el hilo de [timer]. */
+    private fun toDirect(key: String): Boolean {
+        if (!saveOn() || store == null) return false
+        edit { s -> s.copy(jobs = s.jobs.map { if (it.key == key) it.copy(direct = true, done = false, part = "") else it }) }
+        dropData(key)
+        retryAt.remove(key)
+        return true
     }
-    private fun canDirect() = saveOn() && directOn() && store != null && canPunch
 
     private fun directSession(): SessionManager = synchronized(lock) {
         directSession?.let { return it }
@@ -449,6 +453,8 @@ class TorrentManager(
             .setBoolean(settings_pack.bool_types.validate_https_trackers.swigValue(), false)
             .setInteger(settings_pack.int_types.unchoke_slots_limit.swigValue(), 0)
             .setInteger(settings_pack.int_types.allowed_fast_set_size.swigValue(), 0)
+            // Al reabrir el torrent (por tandas), volver pronto con los mismos usuarios.
+            .setInteger(settings_pack.int_types.min_reconnect_time.swigValue(), 5)
         SessionManager(false).also {
             it.start(SessionParams(sp).apply { setPosixDiskIO() })
             // libtorrent se salta el límite de envíos con la red de casa: quitar ese trato aparte.
@@ -471,11 +477,11 @@ class TorrentManager(
         direct?.takeIf { directKey == job.key && it.error == null }?.let { return it }
         closeDirect()
         val (item, video) = find(job.key) ?: error("Ese vídeo ya no está en la lista")
-        val space = DirectDownload.WINDOW * 2 + 100_000_000 - tmpDir.usableSpace
-        check(space <= 0) { "Faltan ${size(space)} libres en el Fire Stick" }
+        val space = DirectDownload.missing(tmpDir.usableSpace)
+        check(space <= 0) { "Libera ${size(space)} en el Fire Stick para poder descargar" }
         val raw = load(File(torrentDir, "${item.id}.torrent").readBytes())
         val l = layout(raw)
-        val p = AddTorrentParams(raw).also { addMagnetPeers(it, item) }
+        val p = { AddTorrentParams(raw).also { addMagnetPeers(it, item) } }
         val disk = store!!.open(item, video, destOf(item), job.part)
         if (disk.part != job.part) edit { s -> s.copy(jobs = s.jobs.map { if (it.key == job.key) it.copy(part = disk.part) else it }) }
         // Carpeta nueva cada vez: lo que no llegó al disco se vuelve a pedir.
@@ -661,6 +667,7 @@ class TorrentManager(
         val o = openHandle(item)
         val h = o.h
         if (!watching && !fresh && missingSpace(job.key, video.size) > 0) {
+            if (toDirect(job.key)) { show(job.key, TorrentLive("Conectando…")); return }
             h.pause()
             retryAt[job.key] = System.currentTimeMillis() + RETRY_MS
             show(job.key, TorrentLive("No cabe en el Fire Stick (${size(video.size)})", error = true))
@@ -745,8 +752,8 @@ class TorrentManager(
             lastPlayed[key] = System.currentTimeMillis()
             enqueue(key)
             edit { s -> s.copy(jobs = s.jobs.map { if (it.key == key) it.copy(paused = false) else it }) }
-            val space = DirectDownload.WINDOW * 2 + 100_000_000 - tmpDir.usableSpace
-            if (space > 0) "Faltan ${size(space)} libres en el Fire Stick" else null
+            val space = DirectDownload.missing(tmpDir.usableSpace)
+            if (space > 0) "Libera ${size(space)} en el Fire Stick para poder verlo" else null
         }.getOrElse { it.message ?: "No se puede abrir el torrent" }
         return runCatching {
             openHandle(item)
@@ -760,6 +767,11 @@ class TorrentManager(
                 openHandle(item)
             }
             val lack = missingSpace(key, video.size)
+            if (lack > 0 && saveOn() && store != null) {
+                enqueue(key)
+                timer.submit { toDirect(key) }.get(20, TimeUnit.SECONDS)
+                return prepare(key)
+            }
             if (lack > 0) return "Este vídeo ocupa ${size(video.size)} y no cabe en el Fire Stick: faltan ${size(lack)} libres."
             retryAt.remove(key)
             lastPlayed[key] = System.currentTimeMillis()

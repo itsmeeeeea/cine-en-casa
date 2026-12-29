@@ -48,10 +48,14 @@ interface DirectReader : Closeable {
  * Se piden pocos trozos cada vez. Cada uno llega al Fire Stick, se comprueba, se escribe en su sitio
  * del archivo del disco y se libera aquí. Como lo descargado no se queda, no se puede compartir
  * con otros: la sesión que se le pasa no debe subir nada.
+ *
+ * Si el Fire Stick no sabe liberar un tramo de un archivo ([free] falla), lo ya copiado se acumula
+ * hasta un tope; entonces se cierra el torrent, se vacía el archivo local y se sigue (por tandas).
  */
 class DirectDownload(
     private val session: SessionManager,
-    private val params: AddTorrentParams,
+    /** Datos para abrir el torrent; se piden de nuevo cada vez que se reabre. */
+    private val newParams: () -> AddTorrentParams,
     private val layout: Layout,
     private val video: TorrentVideo,
     private val dir: File,
@@ -60,7 +64,15 @@ class DirectDownload(
     private val disk: DirectFile,
     private val free: (File, Long, Long) -> Boolean,
 ) {
-    companion object { const val WINDOW = 64L * 1024 * 1024 }
+    companion object {
+        const val WINDOW = 64L * 1024 * 1024
+        /** Con menos sitio libre que esto en el Fire Stick no se empieza. */
+        private const val MIN_FREE = 150_000_000L
+        /** Lo más que se acumula en el Fire Stick si no sabe liberar trozo a trozo. */
+        @Volatile var maxPile = 400_000_000L
+        /** Lo que falta por liberar en el Fire Stick para poder descargar (0 o menos: hay sitio). */
+        fun missing(usable: Long) = MIN_FREE - usable
+    }
 
     private val entry = layout.files[layout.index(video.path)]
     private val pieceLen = layout.pieceLen
@@ -80,6 +92,10 @@ class DirectDownload(
     @Volatile private var closed = false
     /** Máximo que ha llegado a ocupar en el Fire Stick (para las pruebas). */
     @Volatile var maxLocal = 0L; private set
+    /** Veces que se ha vaciado el archivo local (para las pruebas). */
+    @Volatile var rounds = 0; private set
+    /** Copiado al disco pero aún ocupando sitio aquí. */
+    private var stuck = 0L
     private var handle: TorrentHandle? = null
 
     val fraction: Float get() = synchronized(written) { written.cardinality() }.toFloat() / total
@@ -94,11 +110,16 @@ class DirectDownload(
         thread.join(15_000)
     }
 
-    private fun finish() {
+    private fun closeTorrent() {
         handle?.let { h ->
             runCatching { session.remove(h) }
             for (i in 0 until 40) { if (runCatching { !h.isValid }.getOrDefault(true)) break; Thread.sleep(50) }
         }
+        handle = null
+    }
+
+    private fun finish() {
+        closeTorrent()
         runCatching { disk.close() }
     }
 
@@ -106,8 +127,16 @@ class DirectDownload(
         if (synchronized(written) { written.cardinality() } == total) { done = true; return }
         haveFile.parentFile?.mkdirs()
         local.parentFile?.mkdirs()
-        // Archivo hueco del tamaño final: no ocupa, y libtorrent acepta lo que ya está en el disco.
-        RandomAccessFile(local, "rw").use { it.setLength(entry.size) }
+        while (!closed && !done) round()
+    }
+
+    /** Abre el torrent y descarga hasta acabar o hasta que haya que vaciar el archivo local. */
+    private fun round() {
+        val params = newParams()
+        // Al volver a abrirlo, vaciar el archivo suelta todo lo que ocupaba.
+        if (local.exists()) RandomAccessFile(local, "rw").use { it.setLength(0) }
+        stuck = 0
+        asked.clear()
 
         val pieces = layout.pieces
         val prios = Array(pieces) { Priority.IGNORE }
@@ -124,7 +153,12 @@ class DirectDownload(
         // también un pedazo de otro archivo que aquí no está.
         val have = bitfield(pieces, false)
         for (i in first..last) if (has(i) && i * pieceLen >= entry.offset && (i + 1) * pieceLen <= entry.offset + entry.size) have.set_bit(i)
-        if (!have.none_set()) params.swig().set_have_pieces(have)
+        if (!have.none_set()) {
+            params.swig().set_have_pieces(have)
+            // Archivo hueco del tamaño final: no ocupa, y libtorrent acepta lo que ya está en el disco.
+            // (Solo entonces: si existe y no se tiene nada, lo comprobaría entero antes de empezar.)
+            RandomAccessFile(local, "rw").use { it.setLength(entry.size) }
+        }
         params.setFlags(TorrentFlags.UPDATE_SUBSCRIBE.or_(TorrentFlags.PAUSED))
         val hash = Sha1Hash.parseHex(layout.hash)
         session.swig().async_add_torrent(params.swig())
@@ -138,14 +172,18 @@ class DirectDownload(
         t.resume()
 
         val buf = ByteArray(pieceLen.toInt())
-        val window = (WINDOW / pieceLen).toInt().coerceAtLeast(4)
+        val usable = dir.usableSpace
+        val room = if (usable > 400_000_000L) WINDOW else WINDOW / 4
+        val window = (room / pieceLen).toInt().coerceAtLeast(4)
+        val maxStuck = (usable - 2 * room - 50_000_000L).coerceIn(room, maxOf(room, maxPile))
+        var drainUntil = 0L
         var lastHead = -2
         var shownAt = 0L
         while (!closed) {
             val st = t.status(TorrentHandle.QUERY_PIECES)
             val bits = st.pieces()
             val have1 = if (bits.size() > 0) (first..last).filter { bits.getBit(it) && !has(it) } else emptyList()
-            maxLocal = maxOf(maxLocal, have1.size * pieceLen)
+            maxLocal = maxOf(maxLocal, have1.size * pieceLen + stuck)
             // De uno en uno, y primero el que espera el reproductor; entre medias se van pidiendo más.
             val from = head
             have1.minByOrNull { if (from in 0..it) it - from else it + pieces }?.let { i ->
@@ -159,6 +197,21 @@ class DirectDownload(
                 subs = readySubs(t)
                 done = true
                 return
+            }
+            if (stuck > maxStuck) {
+                // Vaciar: antes, un momento para que lleguen los trozos que ya vienen de camino.
+                val now = System.currentTimeMillis()
+                if (drainUntil == 0L) drainUntil = now + 8_000
+                if (have1.isEmpty() && (asked.isEmpty() || now > drainUntil)) {
+                    closeTorrent()
+                    rounds++
+                    // Que los demás vean cerrada la conexión antes de volver, o rechazarían la nueva.
+                    Thread.sleep(1500)
+                    return
+                }
+                text = "${(fraction * 100).toInt()} % · copiando al disco y haciendo sitio…"
+                if (have1.isEmpty()) Thread.sleep(80)
+                continue
             }
             val hd = head
             val jumped = hd != lastHead && hd >= 0 && (hd < lastHead || hd > lastHead + 2)
@@ -207,7 +260,7 @@ class DirectDownload(
         val tmp = File(haveFile.path + ".tmp")
         tmp.writeBytes(bytes)
         tmp.renameTo(haveFile)
-        check(free(local, a, len.toLong())) { "no se puede liberar espacio en el Fire Stick" }
+        if (!free(local, a, len.toLong())) stuck += len
     }
 
     /** Subtítulos que han llegado enteros: archivo → ruta en el torrent. */
