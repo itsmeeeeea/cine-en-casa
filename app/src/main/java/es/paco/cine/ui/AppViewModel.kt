@@ -506,6 +506,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else runCatching { es.paco.cine.data.SmbSource(config.value).sectionDirs() }.getOrDefault(emptyMap())
     }
 
+    /** Dónde se guardarán los vídeos de torrents, por tipo. Vacío si no se llega al disco. */
+    suspend fun saveDirs(): Map<String, String> = withContext(Dispatchers.IO) {
+        if (config.value.host.isBlank()) return@withContext emptyMap()
+        val smb = es.paco.cine.data.SmbSource(config.value)
+        runCatching {
+            // Sin disco, las carpetas automáticas saldrían vacías y se diría un sitio que no es.
+            config.value.shares.forEach { smb.listDirs(it) }
+            listOf("movies", "series").associateWith { smb.saveDir(it) }
+        }.getOrDefault(emptyMap())
+    }
+
     /** Fija la carpeta de una sección (null = automática) y vuelve a leer la biblioteca. */
     fun setSectionDir(role: String, dir: String?) {
         val l = listOfNotNull(dir)

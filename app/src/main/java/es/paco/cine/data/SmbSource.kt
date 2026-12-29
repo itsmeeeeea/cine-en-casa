@@ -107,11 +107,15 @@ class SmbSource(private val config: ServerConfig) {
             }
             found
         }
+        val torrents = config.torrentDirs.ifEmpty { auto["torrents"].orEmpty() }
+        // La carpeta Torrents es solo para los .torrent: Películas y Series nunca están dentro.
+        // (Si se ha elegido una carpeta compartida entera como Torrents, todo está dentro y no cuenta.)
+        fun List<String>.outside() = filter { d -> torrents.none { t -> '/' in t && (d == t || d.startsWith("$t/")) } }
         return mapOf(
-            "movies" to config.movieDirs.ifEmpty { auto["movies"].orEmpty() },
-            "series" to config.seriesDirs.ifEmpty { auto["series"].orEmpty() },
+            "movies" to config.movieDirs.outside().ifEmpty { auto["movies"].orEmpty() },
+            "series" to config.seriesDirs.outside().ifEmpty { auto["series"].orEmpty() },
             "album" to config.albumDirs.ifEmpty { auto["album"].orEmpty() },
-            "torrents" to config.torrentDirs.ifEmpty { auto["torrents"].orEmpty() },
+            "torrents" to torrents,
         )
     }
 
@@ -194,9 +198,12 @@ class SmbSource(private val config: ServerConfig) {
     }
 
     /** Carpeta (creándola) y nombre sin extensión para un vídeo; el tercer valor dice si ya está guardado. */
+    /** Carpeta general donde se guardan las películas ("movies") o las series ("series"). */
+    fun saveDir(role: String): String = sectionDirs().getValue(role).firstOrNull()
+        ?: "${config.shares.firstOrNull() ?: error("no hay ninguna carpeta del disco elegida")}/${if (role == "series") "Series" else "Películas"}"
+
     private fun place(inside: String, torrentName: String, videosInTorrent: Int, role: String, size: Long): Triple<String, String, Boolean> {
-        val section = sectionDirs().getValue(role).firstOrNull()
-            ?: "${config.shares.firstOrNull() ?: error("no hay ninguna carpeta del disco elegida")}/${if (role == "series") "Series" else "Películas"}"
+        val section = saveDir(role)
         val (folders, base) = placeFor(inside, torrentName, videosInTorrent, role)
 
         var dir = section

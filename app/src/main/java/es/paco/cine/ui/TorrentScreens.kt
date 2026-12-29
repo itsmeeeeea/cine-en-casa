@@ -78,6 +78,8 @@ fun TorrentsContent(vm: AppViewModel) {
     val prog by vm.progress.collectAsState()
     val cfg by vm.config.collectAsState()
     val saves = cfg.torrentSave && cfg.host.isNotBlank()
+    var dirs by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(cfg.host, cfg.shares, cfg.movieDirs, cfg.seriesDirs, cfg.torrentDirs) { dirs = vm.saveDirs() }
     val phoneUrl = remember { vm.phoneServer.address()?.let { "$it/torrent" } }
     var ask by remember { mutableStateOf<Ask?>(null) }
     DisposableEffect(Unit) {
@@ -95,7 +97,7 @@ fun TorrentsContent(vm: AppViewModel) {
                 QrCode(phoneUrl, 150)
                 Text("Escanéalo con el móvil (misma wifi) para pegar un enlace magnet o subir un .torrent, con esta pantalla abierta.", color = TextDim, fontSize = 13.sp, lineHeight = 18.sp)
             } else Text("Conecta el Fire Stick a la wifi para añadir desde el móvil.", color = TextDim, fontSize = 13.sp)
-            if (cfg.host.isNotBlank()) Text("También salen los .torrent de la carpeta «Torrents» del disco.", color = TextDim, fontSize = 13.sp, lineHeight = 18.sp)
+            if (cfg.host.isNotBlank()) Text("También salen los .torrent de la carpeta «Torrents» del disco. Los vídeos se guardan en Películas o Series.", color = TextDim, fontSize = 13.sp, lineHeight = 18.sp)
             Text("Mientras se descarga, tu IP es visible para quienes comparten el archivo.", color = Color(0xFF8A8A92), fontSize = 12.sp, lineHeight = 16.sp)
         }
         LazyColumn(
@@ -112,7 +114,7 @@ fun TorrentsContent(vm: AppViewModel) {
             }
             state.items.forEach { t ->
                 item("t:" + t.id) {
-                    TorrentHeader(vm, t, saves, state.dest[t.id] ?: vm.torrents.destOf(t), live[t.id]) {
+                    TorrentHeader(vm, t, saves, state.dest[t.id] ?: vm.torrents.destOf(t), dirs, live[t.id]) {
                         ask = Ask(
                             "¿Quitar este torrent?",
                             NameParser.printable(t.name) + "\n\n" +
@@ -161,7 +163,7 @@ private fun JobRow(vm: AppViewModel, j: TorrentJob, canMove: Boolean, live: Torr
 }
 
 @Composable
-private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, dest: String, live: TorrentLive?, onRemove: () -> Unit) {
+private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, dest: String, dirs: Map<String, String>, live: TorrentLive?, onRemove: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(NameParser.printable(t.name), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val msg = when {
@@ -170,7 +172,7 @@ private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, dest
             else -> null
         }
         if (msg != null) Text(msg, color = if (live?.error == true) ErrorText else TextDim, fontSize = 14.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (t.pending && (live == null || live.error)) Pill("Buscar otra vez", onClick = { vm.torrents.resolve(t.id) })
             if (saves && !t.pending) {
                 CycleChip("Guardar en", listOf("Películas", "Series"), if (dest == "series") "Series" else "Películas") {
@@ -178,6 +180,10 @@ private fun TorrentHeader(vm: AppViewModel, t: TorrentItem, saves: Boolean, dest
                 }
             }
             Pill("Quitar", onClick = onRemove)
+            val dir = dirs[dest]
+            if (saves && !t.pending && dir != null) {
+                Text("Irá a " + dir.replace("/", " / "), color = TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
