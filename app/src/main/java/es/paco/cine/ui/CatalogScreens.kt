@@ -87,7 +87,8 @@ fun CatalogScreen(vm: AppViewModel) {
                         modifier = if (f.id == vm.catalogFocus) Modifier.focusRequester(back) else Modifier,
                     )
                     Text(film?.title ?: f.title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                    Text((film?.year ?: f.year)?.toString().orEmpty(), color = TextDim, fontSize = 12.sp)
+                    val genres = film?.genres?.ifEmpty { null } ?: f.genres
+                    Text((listOfNotNull((film?.year ?: f.year)?.toString()) + genres.take(2)).joinToString(" · "), color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -121,7 +122,7 @@ fun CatalogDetailScreen(vm: AppViewModel, f: es.paco.cine.data.FoundTorrent) {
             Column(Modifier.fillMaxWidth(0.8f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(film?.title ?: f.title, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val original = film?.original?.takeIf { it.isNotBlank() && it != film.title }
-                Text(listOfNotNull((film?.year ?: f.year)?.toString(), original, "Internet Archive").joinToString(" · "), color = TextDim, fontSize = 15.sp)
+                Text(listOfNotNull((film?.year ?: f.year)?.toString(), (film?.genres?.ifEmpty { null } ?: f.genres).take(3).joinToString(", ").ifBlank { null }, original, "Internet Archive").joinToString(" · "), color = TextDim, fontSize = 15.sp)
                 Text(
                     film?.overview?.takeIf { it.isNotBlank() } ?: texts[f.id]?.ifBlank { "Sin sinopsis." } ?: "Buscando la sinopsis…",
                     color = Color(0xFFE6E6E6), fontSize = 16.sp, lineHeight = 22.sp, maxLines = 7, overflow = TextOverflow.Ellipsis,

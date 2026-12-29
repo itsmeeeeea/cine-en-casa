@@ -21,7 +21,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 data class TorrentSource(val name: String, val url: String)
 
 /** Un resultado. [link] es un magnet, un .torrent o (Public Domain Torrents) la ficha de la película. */
-data class FoundTorrent(val title: String, val detail: String, val source: String, val link: String, val seeds: Int? = null, val id: String = "", val year: Int? = null)
+data class FoundTorrent(val title: String, val detail: String, val source: String, val link: String, val seeds: Int? = null, val id: String = "", val year: Int? = null, val genres: List<String> = emptyList())
 
 /** Buscador de torrents: dos fuentes de cine libre de serie y las que añada el usuario. */
 object TorrentSearch {
@@ -52,6 +52,16 @@ object TorrentSearch {
     /** Géneros del catálogo: nombre y qué se pide a Internet Archive. */
     class Genre(val key: String, val label: String, val query: String)
     private const val FILMS = "collection:(feature_films OR silent_films)"
+    /** Géneros en español a partir de los temas que pone Internet Archive (en inglés y a mano). */
+    fun genresOf(subjects: List<String>): List<String> {
+        val t = subjects.joinToString(" ; ").lowercase()
+        return listOf(
+            "comed" to "Comedia", "horror" to "Terror", "sci-?fi|science fiction" to "Ciencia ficción", "western" to "Western", "romance|romantic|love story" to "Romance",
+            "film.?noir" to "Cine negro", "crime|gangster" to "Crimen", "myster" to "Misterio", "thriller|suspense" to "Suspense", "\\baction\\b" to "Acción", "adventure" to "Aventura",
+            "\\bwar\\b" to "Bélica", "musical" to "Música", "drama" to "Drama", "cartoon|animat" to "Animación", "documentar" to "Documental",
+        ).filter { Regex(it.first).containsMatchIn(t) }.map { it.second }
+    }
+
     val genres = listOf(
         Genre("todo", "Todo", FILMS),
         Genre("terror", "Terror y ciencia ficción", "(collection:SciFi_Horror OR ($FILMS AND subject:(horror OR \"sci-fi\" OR \"science fiction\")))"),
@@ -59,6 +69,10 @@ object TorrentSearch {
         Genre("negro", "Cine negro", "(collection:Film_Noir OR ($FILMS AND subject:(noir OR crime OR mystery)))"),
         Genre("oeste", "Oeste", "$FILMS AND subject:(western OR westerns)"),
         Genre("drama", "Drama", "$FILMS AND subject:drama"),
+        Genre("accion", "Acción y aventuras", "$FILMS AND subject:(action OR adventure)"),
+        Genre("romance", "Romance", "$FILMS AND subject:(romance OR romantic)"),
+        Genre("belico", "Bélico", "$FILMS AND subject:war"),
+        Genre("musical", "Musical", "$FILMS AND subject:musical"),
         Genre("mudo", "Cine mudo", "(collection:silent_films OR ($FILMS AND subject:silent))"),
         Genre("dibujos", "Dibujos", "collection:classic_cartoons"),
         Genre("series", "Series clásicas", "collection:classic_tv"),
@@ -134,7 +148,7 @@ object TorrentSearch {
                 NameParser.printable(title),
                 listOfNotNull(year?.toString(), if (size > 0) TorrentManager.size(size) + " en total" else null).joinToString(" · "),
                 "Internet Archive", "https://archive.org/download/$id/${id}_archive.torrent",
-                id = id, year = year,
+                id = id, year = year, genres = genresOf(o["subject"].texts()),
             )
         }.let { l -> if (catalog) l.distinctBy { titleKey(it.title) + "|" + (it.year ?: "") } else l }
     }

@@ -361,13 +361,16 @@ fun ItemPoster(vm: AppViewModel, item: Any, modifier: Modifier = Modifier, onFoc
         else -> return
     }
     val progress = (item as? Movie)?.let { prog[it.path]?.takeIf { p -> p.inProgress }?.fraction }
-    FocusBox(onClick = onClick, onFocused = onFocused, modifier = modifier.width(120.dp).height(180.dp), focusedScale = 1.06f) {
-        Box(Modifier.fillMaxSize().background(Surface1)) {
-            PosterImage(poster, title)
-            if (item is Movie && item.is4k) Tag("4K", Modifier.align(Alignment.TopStart).padding(4.dp), Accent)
-            if (item is Movie && prog[item.path]?.watched == true) Tag("✓", Modifier.align(Alignment.TopEnd).padding(4.dp))
-            if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
+    Column(Modifier.width(120.dp)) {
+        FocusBox(onClick = onClick, onFocused = onFocused, modifier = modifier.width(120.dp).height(180.dp), focusedScale = 1.06f) {
+            Box(Modifier.fillMaxSize().background(Surface1)) {
+                PosterImage(poster, title)
+                if (item is Movie && item.is4k) Tag("4K", Modifier.align(Alignment.TopStart).padding(4.dp), Accent)
+                if (item is Movie && prog[item.path]?.watched == true) Tag("✓", Modifier.align(Alignment.TopEnd).padding(4.dp))
+                if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
+            }
         }
+        GenreLine((item as? Movie)?.genres ?: (item as Show).genres, 120.dp)
     }
 }
 

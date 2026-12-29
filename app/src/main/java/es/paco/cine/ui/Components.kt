@@ -189,6 +189,15 @@ fun PosterImage(poster: String?, title: String) {
     }
 }
 
+/** Géneros debajo de una carátula; nada si no se conocen. */
+@Composable
+fun GenreLine(genres: List<String>, width: Dp) {
+    if (genres.isNotEmpty()) Text(
+        genres.take(2).joinToString(" · "), color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.width(width).padding(top = 6.dp),
+    )
+}
+
 /** El nombre con la letra más grande que quepa en el hueco sin partir palabras. */
 @Composable
 fun PosterTitle(title: String) {

@@ -39,14 +39,15 @@ class Tmdb(private val key: String) {
 
     fun checkKey(): Boolean = get("configuration") != null
 
-    data class SearchResult(val id: Int, val title: String, val year: Int?, val poster: String?, val overview: String, val original: String = "", val backdrop: String? = null)
+    data class SearchResult(val id: Int, val title: String, val year: Int?, val poster: String?, val overview: String, val original: String = "", val backdrop: String? = null, val genres: List<String> = emptyList())
 
     fun searchMovies(query: String, year: Int? = null): List<SearchResult> {
         val params = mutableMapOf("query" to query, "include_adult" to "false")
         if (year != null) params["year"] = year.toString()
         val json = get("search/movie", params) ?: return emptyList()
         return json.optJSONArray("results").objects().map {
-            SearchResult(it.getInt("id"), it.optString("title"), it.optString("release_date").take(4).toIntOrNull(), it.optStr("poster_path"), it.optString("overview"), it.optString("original_title"), it.optStr("backdrop_path"))
+            SearchResult(it.getInt("id"), it.optString("title"), it.optString("release_date").take(4).toIntOrNull(), it.optStr("poster_path"), it.optString("overview"), it.optString("original_title"), it.optStr("backdrop_path"),
+                it.optJSONArray("genre_ids")?.let { a -> (0 until a.length()).mapNotNull { i -> MOVIE_GENRES[a.optInt(i)] } }.orEmpty())
         }
     }
 
@@ -131,6 +132,13 @@ class Tmdb(private val key: String) {
         )
     }
 }
+
+/** Géneros de cine de TMDB en español: la búsqueda solo da los números. */
+private val MOVIE_GENRES = mapOf(
+    28 to "Acción", 12 to "Aventura", 16 to "Animación", 35 to "Comedia", 80 to "Crimen", 99 to "Documental", 18 to "Drama",
+    10751 to "Familia", 14 to "Fantasía", 36 to "Historia", 27 to "Terror", 10402 to "Música", 9648 to "Misterio", 10749 to "Romance",
+    878 to "Ciencia ficción", 10770 to "Película de TV", 53 to "Suspense", 10752 to "Bélica", 37 to "Western",
+)
 
 private fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }

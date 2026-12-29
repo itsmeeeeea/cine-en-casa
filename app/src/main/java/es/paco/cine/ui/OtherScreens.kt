@@ -132,10 +132,13 @@ fun SearchScreen(vm: AppViewModel) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(results, key = { if (it is Movie) "m:" + it.path else "s:" + (it as Show).key }) { item ->
+                Column {
                 when (item) {
                     is Movie -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.navigate(Screen.MovieDetail(item.path)) }, {},
                         progress = prog[item.path]?.takeIf { it.inProgress }?.fraction, watched = prog[item.path]?.watched == true)
                     is Show -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.navigate(Screen.ShowDetail(item.key)) }, {})
+                }
+                GenreLine((item as? Movie)?.genres ?: (item as Show).genres, 130.dp)
                 }
             }
         }
