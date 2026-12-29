@@ -69,6 +69,13 @@ class Tmdb(private val key: String) {
         return searchMovies(q, year).firstOrNull(::ok) ?: searchMovies(q).firstOrNull(::ok)
     }
 
+    /** Hay una película con ese título exacto y todas son de 1978 en adelante: no es cine antiguo. */
+    fun onlyRecent(title: String): Boolean {
+        val k = TorrentSearch.titleKey(title)
+        val same = searchMovies(TorrentSearch.cleanTitle(title)).filter { it.year != null && (TorrentSearch.titleKey(it.original) == k || TorrentSearch.titleKey(it.title) == k) }
+        return same.isNotEmpty() && same.all { it.year!! >= 1978 }
+    }
+
     fun findMovie(title: String, year: Int?): Int? {
         if (title.isBlank()) return null
         val r = searchMovies(title, year).ifEmpty { if (year != null) searchMovies(title) else emptyList() }

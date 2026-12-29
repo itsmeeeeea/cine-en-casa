@@ -483,7 +483,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!filmsAsked.add(f.id)) return
         viewModelScope.launch(Dispatchers.IO) {
             filmSlots.acquire()
-            val r = try { runCatching { if (repo.tmdbKey.isBlank()) null else Tmdb(repo.tmdbKey).sameMovie(f.title, f.year) }.getOrNull() } finally { filmSlots.release() }
+            var recent = false
+            val r = try {
+                runCatching {
+                    if (repo.tmdbKey.isBlank()) return@runCatching null
+                    val t = Tmdb(repo.tmdbKey)
+                    // Sin año en Internet Archive: si solo existe una película moderna con ese título, no es de dominio público.
+                    t.sameMovie(f.title, f.year) ?: null.also { recent = f.year == null && t.onlyRecent(f.title) }
+                }.getOrNull()
+            } finally { filmSlots.release() }
+            if (recent) _catalog.update { c -> c.copy(items = c.items.filter { it.id != f.id }) }
             _films.update { it + (f.id to r) }
         }
     }
