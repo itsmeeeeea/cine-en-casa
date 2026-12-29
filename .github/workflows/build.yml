@@ -31,6 +31,8 @@ jobs:
           [ "$status" -eq 0 ] || exit $status
           set -e
           cp app/build/outputs/apk/release/app-release.apk cine.apk
+          # Sin esta librería los torrents no funcionan: mejor fallar aquí que en la tele.
+          unzip -l cine.apk | grep -q lib/armeabi-v7a/libtorrent4j.so || { echo "::error::Falta libtorrent4j.so en la APK"; exit 1; }
       - name: Publicar versión
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2

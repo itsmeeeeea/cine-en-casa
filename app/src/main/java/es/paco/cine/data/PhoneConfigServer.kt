@@ -119,7 +119,7 @@ class PhoneConfigServer(
 <style>body{font-family:system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:20px;max-width:560px}
 label{display:block;margin:20px 0 6px;color:#bbb;font-size:14px}textarea,input,select{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:8px;border:1px solid #444;background:#111;color:#fff}
 button{margin-top:12px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#e50914;color:#fff}
-#r{padding:12px;border-radius:8px;margin-top:20px;display:none}small{color:#888}a{color:#9ad}</style></head><body>
+#r{overflow-wrap:anywhere;padding:12px;border-radius:8px;margin-top:20px;display:none}small{color:#888}a{color:#9ad}</style></head><body>
 <h2>Añadir torrent</h2>
 <label for="d">Guardar en</label><select id="d"><option value="">Que lo decida KITTV</option><option value="movies">Películas</option><option value="series">Series</option></select>
 <label for="m">Enlace magnet</label><textarea id="m" rows="4" placeholder="magnet:?xt=..."></textarea>
