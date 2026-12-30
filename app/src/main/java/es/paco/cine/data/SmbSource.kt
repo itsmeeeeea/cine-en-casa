@@ -303,6 +303,8 @@ class SmbSource(private val config: ServerConfig) {
 
     fun readFile(path: String): ByteArray = file(path).inputStream.use { it.readBytes() }
 
+    private val keepDirs by lazy { sectionDirs().values.flatten().toSet() }
+
     /**
      * Borra del disco un archivo y los subtítulos que llevan su mismo nombre, y las carpetas que se
      * queden vacías (nunca las de Películas, Series o Álbum). No se puede deshacer: quien
@@ -320,7 +322,7 @@ class SmbSource(private val config: ServerConfig) {
                 .filter { val n = it.name; NameParser.isSub(n) && (NameParser.baseName(n) == base || n.startsWith("$base.")) }
                 .forEach { s -> runCatching { s.delete() } }
         }
-        val keep = sectionDirs().values.flatten().toSet()
+        val keep = keepDirs
         while (dir.count { it == '/' } >= 2 && dir !in keep && keep.any { dir.startsWith("$it/") }) {
             val empty = runCatching { file("$dir/").listFiles().isEmpty() }.getOrDefault(false)
             if (!empty || runCatching { file("$dir/").delete() }.isFailure) break

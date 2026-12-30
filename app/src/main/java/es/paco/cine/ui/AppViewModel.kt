@@ -676,6 +676,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Borra del disco películas o capítulos (ya confirmado). */
+    fun deleteFiles(paths: List<String>, name: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            var n = 0
+            _status.value = runCatching {
+                repo.deleteFromDisk(paths) { n = it; _status.value = "Borrando «$name»" + if (paths.size > 1) " ($it de ${paths.size})…" else "…" }
+                // Lo que tenía el foco puede haber desaparecido de la portada.
+                lastHomeFocus = null
+            }.fold(
+                { "Borrado del disco: $name" },
+                { "No se ha podido borrar" + (if (paths.size > 1) " todo (${(n - 1).coerceAtLeast(0)} de ${paths.size} archivos borrados)" else "") + ": ${es.paco.cine.data.TorrentManager.reason(it)}" },
+            )
+        }
+    }
+
+    /** Quita de la lista los torrents ya descargados, sin borrar nada del disco. */
+    fun clearFinishedTorrents() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val n = torrents.clearFinished()
+            _status.value = if (n == 1) "Quitado 1 torrent de la lista. Su vídeo sigue en el disco." else "Quitados $n torrents de la lista. Los vídeos siguen en el disco."
+        }
+    }
+
     /** Quita un torrent de la lista (ya confirmado); si era un archivo del disco, borra ese .torrent. */
     fun removeTorrent(item: es.paco.cine.data.TorrentItem) {
         viewModelScope.launch(Dispatchers.IO) {

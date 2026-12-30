@@ -37,6 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.window.Dialog
+import es.paco.cine.data.Drive
+import es.paco.cine.data.Episode
+import es.paco.cine.data.Show
 import es.paco.cine.data.tmdbImage
 
 @Composable
@@ -44,7 +50,14 @@ fun MovieDetailScreen(vm: AppViewModel, path: String) {
     val ctx = LocalContext.current
     val lib by vm.library.collectAsState()
     val prog by vm.progress.collectAsState()
-    val movie = lib.movies.firstOrNull { it.path == path } ?: return
+    val movie = lib.movies.firstOrNull { it.path == path }
+    // Ya no está (se ha borrado): volver.
+    if (movie == null) { LaunchedEffect(path) { vm.back() }; return }
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) ConfirmDialog(
+        "¿Borrar esta película?", "«${movie.title}» se borrará para siempre del disco. No se puede deshacer.\n\nArchivo: ${movie.path.substringAfterLast('/')}", "Borrar",
+        { vm.deleteFiles(listOf(movie.path), movie.title) },
+    ) { confirm = false }
     val p = prog[movie.path]
     val playFocus = remember { FocusRequester() }
 
@@ -86,6 +99,10 @@ fun MovieDetailScreen(vm: AppViewModel, path: String) {
                     TvButton(if (p?.watched == true) "Marcar no vista" else "Marcar vista", { vm.setWatched(listOf(movie.path), p?.watched != true) })
                     TvButton("Corregir", { vm.navigate(Screen.FixMatch(false, movie.path, movie.fileTitle)) })
                 }
+                if (!Drive.isDrive(movie.path)) {
+                    Gap(12.dp)
+                    TvButton("Borrar del disco", { confirm = true })
+                }
                 Gap(14.dp)
                 Text("Archivo: ${movie.path}", color = Color(0xFF777780), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -99,11 +116,16 @@ fun ShowDetailScreen(vm: AppViewModel, key: String) {
     val ctx = LocalContext.current
     val lib by vm.library.collectAsState()
     val prog by vm.progress.collectAsState()
-    val show = lib.shows.firstOrNull { it.key == key } ?: return
+    val show = lib.shows.firstOrNull { it.key == key }
+    if (show == null) { LaunchedEffect(key) { vm.back() }; return }
     val next = remember(show, prog) { vm.nextEpisode(show) }
     var season by rememberSaveable(key) { mutableIntStateOf(next?.season ?: show.seasons.firstOrNull() ?: 1) }
     val playFocus = remember { FocusRequester() }
+    // Al borrar una temporada entera se pasa a otra que quede.
+    if (season !in show.seasons) season = show.seasons.first()
     val episodes = show.episodes.filter { it.season == season }
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting) DeleteShowDialog(vm, show, season) { deleting = false }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Backdrop(tmdbImage(show.backdrop, "w1280"), Modifier.fillMaxSize())
@@ -128,6 +150,10 @@ fun ShowDetailScreen(vm: AppViewModel, key: String) {
                     val allWatched = show.episodes.all { prog[it.path]?.watched == true }
                     TvButton(if (allWatched) "Marcar no vista" else "Marcar serie vista", { vm.setWatched(show.episodes.map { it.path }, !allWatched) })
                     TvButton("Corregir", { vm.navigate(Screen.FixMatch(true, show.key, show.title)) })
+                }
+                if (show.episodes.any { !Drive.isDrive(it.path) }) {
+                    Gap(12.dp)
+                    TvButton("Borrar…", { deleting = true })
                 }
             }
             Gap(28.dp)
@@ -170,4 +196,51 @@ fun ShowDetailScreen(vm: AppViewModel, key: String) {
         }
     }
     LaunchedEffect(show.key) { runCatching { playFocus.requestFocus() } }
+}
+
+/** Qué borrar de una serie: un capítulo, la temporada que se está viendo o todo. Siempre pide confirmación. */
+@Composable
+private fun DeleteShowDialog(vm: AppViewModel, show: Show, season: Int, onDismiss: () -> Unit) {
+    // Lo que viene de Google Drive no se puede borrar desde aquí.
+    val all = remember(show) { show.episodes.filter { !Drive.isDrive(it.path) } }
+    val inSeason = all.filter { it.season == season }
+    var choosing by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<Pair<String, List<Episode>>?>(null) }
+    fun name(e: Episode) = "T${e.season} E${e.episode}" + if (e.title.isNotBlank()) " · ${e.title}" else ""
+    fun count(l: List<Episode>) = if (l.size == 1) "1 capítulo" else "${l.size} capítulos"
+
+    ask?.let { (what, list) ->
+        ConfirmDialog(
+            "¿Borrar para siempre?",
+            "${show.title}\n$what" + (if (list.size > 1) " (${count(list)})" else "") + "\n\nSe borrará del disco y no se puede deshacer.",
+            "Borrar", { vm.deleteFiles(list.map { it.path }, "${show.title}, $what") }, onDismiss,
+        )
+        return
+    }
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = { if (choosing) choosing = false else onDismiss() }) {
+        CineTheme {
+            Column(
+                Modifier.width(560.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1E1E22)).padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(if (choosing) "¿Qué capítulo?" else "¿Qué quieres borrar?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                if (choosing) {
+                    LazyColumn(Modifier.height(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(6.dp)) {
+                        items(inSeason, key = { it.path }) { e ->
+                            Pill(name(e), onClick = { ask = name(e) to listOf(e) }, focusRequester = if (e == inSeason.first()) first else null)
+                        }
+                    }
+                } else {
+                    if (inSeason.isNotEmpty()) {
+                        Pill("Un capítulo de la temporada $season", onClick = { choosing = true }, focusRequester = first)
+                        if (all.size > inSeason.size) Pill("La temporada $season (${count(inSeason)})", onClick = { ask = "Temporada $season" to inSeason })
+                    }
+                    Pill("La serie entera (${count(all)})", onClick = { ask = "Serie entera" to all }, focusRequester = if (inSeason.isEmpty()) first else null)
+                }
+                Pill("Cancelar", onClick = onDismiss)
+            }
+            LaunchedEffect(choosing) { runCatching { first.requestFocus() } }
+        }
+    }
 }

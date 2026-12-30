@@ -78,7 +78,17 @@ data class TorrentState(
     val auto: Set<String> = emptySet(),
     /** Lo ya recogido del buzón de Drive (aunque luego se quite de la lista). */
     val collected: Set<String> = emptySet(),
-)
+    /**
+     * Torrents limpiados de la lista cuyo .torrent sigue en la carpeta del disco («ruta|fecha»), para que no
+     * vuelvan a salir. Vacío: aún no se sabe si tienen archivo en el disco.
+     */
+    val hidden: Map<String, String> = emptyMap(),
+) {
+    /** Lo ya descargado del todo: todos sus vídeos están guardados y no queda nada en marcha. */
+    val finished: List<TorrentItem> get() = items.filter { t ->
+        !t.pending && t.videos.isNotEmpty() && jobs.none { it.id == t.id } && t.videos.all { TorrentManager.key(t.id, it.path) in saved }
+    }
+}
 
 class FileEntry(val path: String, val size: Long, val offset: Long, val pad: Boolean)
 
@@ -325,6 +335,7 @@ class TorrentManager(
             s.copy(
                 items = (s.items.filter { it.id != item.id } + item).sortedByDescending { it.addedAt },
                 dest = if (role != null) s.dest + (item.id to role) else s.dest,
+                hidden = s.hidden - item.id,
             )
         }
         return item
@@ -410,9 +421,18 @@ class TorrentManager(
         for (f in files) {
             val k = known[f.path]
             if (k != null && k.diskModified == f.modified) continue
-            runCatching { addFile(read(f.path), diskPath = f.path, diskModified = f.modified) }
+            val stamp = "${f.path}|${f.modified}"
+            if (stamp in _state.value.hidden.values) continue
+            runCatching {
+                val bytes = read(f.path)
+                val id = if (_state.value.hidden.containsValue("")) layout(load(bytes)).hash else ""
+                if (_state.value.hidden[id] == "") edit { it.copy(hidden = it.hidden + (id to stamp)) }
+                else addFile(bytes, diskPath = f.path, diskModified = f.modified)
+            }
         }
         val paths = files.map { it.path }.toSet()
+        // Si el archivo se quita (y quizá se vuelve a poner más tarde), deja de estar escondido.
+        edit { s -> s.copy(hidden = s.hidden.filterValues { it.substringBeforeLast('|', "") in paths }) }
         _state.value.items.filter { it.diskPath.isNotBlank() && it.diskPath !in paths }.forEach { remove(it.id) }
     }
 
@@ -427,6 +447,16 @@ class TorrentManager(
         wipe(File(torrentDir, "$id.torrent"))
         _live.value.keys.filter { it == id || it.startsWith("$PREFIX$id/") }.forEach { show(it, null) }
         timer.execute { closeHandle(id) }
+    }
+
+    /** Quita de la lista lo ya descargado. No borra ningún archivo del disco, ni los vídeos ni los .torrent. */
+    fun clearFinished(): Int {
+        val done = _state.value.finished
+        for (t in done) {
+            remove(t.id)
+            edit { it.copy(hidden = it.hidden + (t.id to if (t.diskPath.isBlank()) "" else "${t.diskPath}|${t.diskModified}")) }
+        }
+        return done.size
     }
 
     /** Cancela la descarga de un vídeo y borra lo que hubiera en el Fire Stick. */
@@ -460,6 +490,9 @@ class TorrentManager(
 
     /** El archivo guardado ya no está en el disco. */
     fun forgetSaved(key: String) = edit { it.copy(saved = it.saved - key) }
+
+    /** Archivos borrados del disco: sus torrents ya no los tienen guardados. */
+    fun forgetFiles(paths: Set<String>) = edit { s -> s.copy(saved = s.saved.filterValues { it !in paths }) }
 
     // ---------- Sesión de torrent ----------
 

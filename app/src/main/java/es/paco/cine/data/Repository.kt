@@ -139,28 +139,38 @@ class Repository private constructor(private val context: Context) {
      * Borra para siempre archivos del disco y los quita de la biblioteca. Quien lo llame tiene que haber
      * pedido confirmación (ConfirmDialog). Lanza un error si el disco no deja borrar.
      */
-    @Synchronized
-    fun deleteFromDisk(paths: List<String>) {
+    fun deleteFromDisk(paths: List<String>, onProgress: (Int) -> Unit = {}) {
         val smb = SmbSource(_config.value)
         val gone = mutableSetOf<String>()
         try {
             for (p in paths) {
                 require(!Drive.isDrive(p) && !TorrentManager.isTorrent(p)) { "Solo se pueden borrar archivos del disco" }
+                onProgress(gone.size + 1)
                 smb.delete(p)
                 gone += p
+                removed += p
             }
         } finally {
-            val l = _library.value
-            val lib = l.copy(
-                movies = l.movies.filter { it.path !in gone },
-                shows = l.shows.map { s -> s.copy(episodes = s.episodes.filter { it.path !in gone }) }.filter { it.episodes.isNotEmpty() },
-                photos = l.photos.filter { it.path !in gone },
-            )
-            if (lib != l) { _library.value = lib; save(libraryFile, lib) }
-            _progress.value = _progress.value - gone
-            save(progressFile, _progress.value)
+            // El disco puede tardar: el bloqueo solo se coge aquí, para no parar la pantalla mientras.
+            if (gone.isNotEmpty()) synchronized(this) {
+                val lib = _library.value.without(gone)
+                _library.value = lib
+                save(libraryFile, lib)
+                _progress.value = _progress.value - gone
+                save(progressFile, _progress.value)
+            }
+            torrents.forgetFiles(gone)
         }
     }
+
+    /** Lo borrado mientras se lee el disco, para que esa lectura no lo devuelva a la biblioteca. */
+    private val removed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun Library.without(gone: Set<String>) = copy(
+        movies = movies.filter { it.path !in gone },
+        shows = shows.map { s -> s.copy(episodes = s.episodes.filter { it.path !in gone }) }.filter { it.episodes.isNotEmpty() },
+        photos = photos.filter { it.path !in gone },
+    )
 
     // ---------- Progress ----------
 
@@ -252,6 +262,7 @@ class Repository private constructor(private val context: Context) {
 
     suspend fun scan(onStatus: (String) -> Unit): Result<Library> = withContext(Dispatchers.IO) {
         runCatching {
+            removed.clear()
             val cfg = _config.value
             val useDrive = Drive.enabled(cfg)
             val smbFiles = if (cfg.host.isBlank() && useDrive) emptyList() else {
@@ -373,7 +384,7 @@ class Repository private constructor(private val context: Context) {
                 shows = finalShows.sortedBy { NameParser.normalize(it.title) },
                 scannedAt = System.currentTimeMillis(),
                 driveIds = driveIds,
-            )
+            ).without(removed.toSet())
             _library.value = lib
             save(libraryFile, lib)
             lib

@@ -138,6 +138,17 @@ fun TorrentsContent(vm: AppViewModel) {
             contentPadding = PaddingValues(end = 56.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val finished = state.finished.size
+            if (finished > 0) item("clean") {
+                Pill("Limpiar lo ya descargado ($finished)", onClick = {
+                    ask = Ask(
+                        "¿Limpiar la lista?",
+                        (if (finished == 1) "Se quitará de esta lista 1 torrent ya descargado." else "Se quitarán de esta lista $finished torrents ya descargados.") +
+                            " No se borra ningún archivo: los vídeos siguen en Películas y Series.",
+                        "Limpiar",
+                    ) { vm.clearFinishedTorrents() }
+                })
+            }
             if (state.jobs.isNotEmpty()) {
                 item("h:jobs") { Text("Descargas", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
                 itemsIndexed(state.jobs, key = { _, j -> "j:" + j.key }) { i, j -> JobRow(vm, j, i > 0, live[j.key]) }
