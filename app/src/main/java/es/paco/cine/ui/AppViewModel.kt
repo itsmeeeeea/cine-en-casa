@@ -219,9 +219,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val weather = if (c.lat != null && c.lon != null) runCatching { es.paco.cine.data.WeatherService.get(c.lat!!, c.lon!!) }.getOrNull() else null
             val warnings = runCatching { es.paco.cine.data.WarningService.get(c.regionCode) }.getOrDefault(emptyList())
-            val events = if (c.icalUrl.isNotBlank()) runCatching { es.paco.cine.data.CalendarService.upcoming(c.icalUrl) }.getOrDefault(emptyList()) else emptyList()
-            _extras.value = Extras(c.city, weather, warnings, events)
+            _extras.update { it.copy(place = c.city, weather = weather, warnings = warnings) }
+            refreshCalendar()
         }
+    }
+
+    /** null = sin enlace o sin comprobar; si no, si se ha podido leer el calendario y qué decir. */
+    private val _calendarState = MutableStateFlow<Pair<Boolean, String>?>(null)
+    val calendarState = _calendarState.asStateFlow()
+
+    /** Lee el calendario. Si falla por un corte, deja en pantalla los eventos que ya había. */
+    @Synchronized
+    fun refreshCalendar(): Pair<Boolean, String>? {
+        val url = config.value.icalUrl
+        if (url != calendarUrl) { calendarUrl = url; setEvents(emptyList()); _calendarState.value = null }
+        if (url.isBlank()) return null
+        val r = runCatching { es.paco.cine.data.CalendarService.upcoming(url) }
+        r.onSuccess { setEvents(it) }
+        val state = r.fold(
+            { true to "Calendario conectado: " + when (it.size) { 0 -> "sin eventos en los próximos 3 días"; 1 -> "1 evento próximo"; else -> "${it.size} eventos próximos" } },
+            { false to "Calendario: " + ((it as? es.paco.cine.data.CalendarException)?.message ?: "no se ha podido leer") },
+        )
+        _calendarState.value = state
+        return state
+    }
+    private var calendarUrl = ""
+
+    private fun setEvents(list: List<es.paco.cine.data.CalEvent>) {
+        _extras.update { it.copy(events = list) }
+        es.paco.cine.data.CalendarAlerts.events.value = list
     }
 
     /** Cambia la ciudad a mano (Ajustes). */
@@ -363,6 +389,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         phoneServer.onTorrent = { data, dest, down -> repo.torrents.receive(data, dest, down).text }
         phoneServer.onDrive = { link -> repo.setDriveBox(link).also { _status.value = it; if (link != "quitar") viewModelScope.launch(Dispatchers.IO) { checkDriveBox() } } }
         phoneServer.extensionCode = { phoneServer.address()?.let { it.removePrefix("http://").substringBefore(':') + "/" + config.value.inboxCode } }
+        phoneServer.onCalendar = { refreshCalendar() ?: (false to "Calendario: falta el enlace") }
         phoneServer.onSearch = { q ->
             viewModelScope.launch {
                 if (_stack.value.last() != Screen.TorrentSearch) navigate(Screen.TorrentSearch)

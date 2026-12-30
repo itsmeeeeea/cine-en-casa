@@ -170,7 +170,9 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
         Spacer(Modifier.weight(1f))
         // Pastilla 2: tiempo, hora y avisos. Solo los avisos se pueden seleccionar, y solo si los hay.
         val w = extras.weather
-        val warns = extras.warnings
+        // La campana junta los avisos del tiempo y lo que queda hoy en el calendario.
+        val today = extras.events.filter { it.isOn(now.toLocalDate()) && it.end.isAfter(now) }
+        val bell = extras.warnings.map { "⚠ " + it.text } + today.map { "${eventDay(it.start, it.allDay)} · ${it.title}" }
         PillGroup {
             if (w != null) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -180,10 +182,10 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
                 }
             }
             Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp))
-            if (warns.isNotEmpty()) {
+            if (bell.isNotEmpty()) {
                 GroupTab(
-                    if (warns.size == 1) "1 aviso" else "${warns.size} avisos", selected = false,
-                    onClick = { vm.showStatus(warns.joinToString("\n") { "⚠ " + it.text }) },
+                    if (bell.size == 1) "1 aviso" else "${bell.size} avisos", selected = false,
+                    onClick = { vm.showStatus(bell.joinToString("\n")) },
                     leading = { BellIcon() },
                 )
             } else {
@@ -505,6 +507,8 @@ private fun AlbumGrid(vm: AppViewModel) {
 
 private fun eventDay(t: LocalDateTime, allDay: Boolean): String {
     val today = java.time.LocalDate.now()
+    // Ya ha empezado (un viaje de varios días, por ejemplo).
+    if (t.toLocalDate().isBefore(today)) return "Hoy"
     val day = when (t.toLocalDate()) {
         today -> "Hoy"
         today.plusDays(1) -> "Mañana"

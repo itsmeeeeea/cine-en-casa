@@ -5,11 +5,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 internal fun httpGet(url: String, timeoutMs: Int = 10_000): String? {
@@ -225,62 +222,6 @@ object ChannelService {
 
     fun radio(): List<Channel> =
         parse("https://www.tdtchannels.com/lists/radio.json").distinctBy { NameParser.normalize(it.name) }
-}
-
-// ---------------------------------------------------------------- Calendario (iCal)
-
-data class CalEvent(val title: String, val start: LocalDateTime, val allDay: Boolean, val location: String)
-
-object CalendarService {
-    fun upcoming(url: String, days: Long = 3): List<CalEvent> {
-        val fixed = url.trim().replaceFirst(Regex("^webcal://", RegexOption.IGNORE_CASE), "https://")
-        val text = httpGet(fixed, 15_000) ?: return emptyList()
-        val lines = text.replace("\r\n", "\n").replace(Regex("\n[ \t]"), "").split("\n")
-        val now = LocalDateTime.now()
-        val limit = now.toLocalDate().plusDays(days + 1).atStartOfDay()
-        val out = mutableListOf<CalEvent>()
-        var inEvent = false
-        var summary = ""; var location = ""; var start: Pair<LocalDateTime, Boolean>? = null
-        for (raw in lines) {
-            val line = raw.trimEnd()
-            when {
-                line == "BEGIN:VEVENT" -> { inEvent = true; summary = ""; location = ""; start = null }
-                line == "END:VEVENT" -> {
-                    inEvent = false
-                    val st = start
-                    if (st != null && summary.isNotBlank()) {
-                        val endOk = if (st.second) !st.first.toLocalDate().isBefore(now.toLocalDate()) else st.first.isAfter(now.minusHours(1))
-                        if (endOk && st.first.isBefore(limit)) out += CalEvent(unescape(summary), st.first, st.second, unescape(location))
-                    }
-                }
-                inEvent && line.startsWith("SUMMARY") -> summary = line.substringAfter(':')
-                inEvent && line.startsWith("LOCATION") -> location = line.substringAfter(':')
-                inEvent && line.startsWith("DTSTART") -> start = parseDate(line)
-            }
-        }
-        return out.sortedBy { it.start }.take(4)
-    }
-
-    private fun unescape(s: String) = s.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\N", " ")
-
-    private fun parseDate(line: String): Pair<LocalDateTime, Boolean>? {
-        val params = line.substringBefore(':')
-        val value = line.substringAfter(':').trim()
-        return runCatching {
-            if (params.contains("VALUE=DATE") && !params.contains("DATE-TIME") || value.length == 8) {
-                LocalDate.parse(value, DateTimeFormatter.BASIC_ISO_DATE).atStartOfDay() to true
-            } else {
-                val v = value.removeSuffix("Z")
-                val ldt = LocalDateTime.parse(v, DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss"))
-                val zone = when {
-                    value.endsWith("Z") -> ZoneId.of("UTC")
-                    params.contains("TZID=") -> runCatching { ZoneId.of(params.substringAfter("TZID=").substringBefore(';')) }.getOrDefault(ZoneId.systemDefault())
-                    else -> ZoneId.systemDefault()
-                }
-                ZonedDateTime.of(ldt, zone).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime() to false
-            }
-        }.getOrNull()
-    }
 }
 
 // ---------------------------------------------------------------- Cámaras Tapo

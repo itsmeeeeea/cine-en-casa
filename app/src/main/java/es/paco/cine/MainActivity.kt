@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
                     if (saverOn) {
                         es.paco.cine.ui.Screensaver(vm, cfg.screensaver) { cams, dur -> launchCams(cams, dur) }
                     }
+                    es.paco.cine.ui.CalendarToast({ vm.config.value.calAlert }, playing = false)
                     val msg = status
                     if (msg != null) {
                         Text(

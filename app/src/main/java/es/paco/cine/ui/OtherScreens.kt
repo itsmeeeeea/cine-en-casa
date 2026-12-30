@@ -169,6 +169,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val lib by vm.library.collectAsState()
     val busy by vm.busy.collectAsState()
     val tmdbOk by vm.tmdbOk.collectAsState()
+    val calendar by vm.calendarState.collectAsState()
     val first = remember { FocusRequester() }
     val phoneUrl = remember { vm.phoneServer.address() }
     var sections by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
@@ -260,6 +261,16 @@ fun SettingsScreen(vm: AppViewModel) {
         item {
             SettingRow("Desenfoque") {
                 es.paco.cine.player.WaveLook.softs.forEach { (k, l) -> Pill(l, selected = cfg.vizSoft == k, onClick = { vm.update { it.copy(vizSoft = k) } }) }
+            }
+        }
+        if (cfg.icalUrl.isNotBlank()) {
+            item { SettingsHeader("Calendario") }
+            item {
+                SettingRow("Avisar 30 min antes") {
+                    listOf("siempre" to "Siempre", "sin_video" to "No durante los vídeos", "campana" to "Solo en la campana").forEach { (k, l) ->
+                        Pill(l, selected = cfg.calAlert == k, onClick = { vm.update { it.copy(calAlert = k) } })
+                    }
+                }
             }
         }
         item { SettingsHeader("Subtítulos") }
@@ -361,7 +372,10 @@ fun SettingsScreen(vm: AppViewModel) {
                         "Google Drive: " + (es.paco.cine.data.Drive.serviceEmail(cfg)?.let { "comparte tus carpetas con $it" } ?: "sin configurar"),
                         color = line, fontSize = 14.sp,
                     )
-                    Text("Calendario: " + if (cfg.icalUrl.isBlank()) "sin configurar" else "configurado", color = line, fontSize = 14.sp)
+                    Text(
+                        if (cfg.icalUrl.isBlank()) "Calendario: sin configurar" else calendar?.second ?: "Calendario: comprobando…",
+                        color = if (cfg.icalUrl.isNotBlank() && calendar?.first == false) Color(0xFFFF8A80) else line, fontSize = 14.sp,
+                    )
                     Text("Ciudad: " + cfg.city.ifBlank { "Manzanares" }, color = line, fontSize = 14.sp)
                 }
             }
