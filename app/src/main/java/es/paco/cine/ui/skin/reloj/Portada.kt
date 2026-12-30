@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -199,7 +200,7 @@ fun Portada(
             Modifier.align(Alignment.TopCenter).offset(y = (clockTop * 720 - 46).dp).height(32.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            val style = TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), 10f))
+            val style = LocalTextStyle.current.merge(TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, shadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1f), 10f)))
             Text(date, style = style, maxLines = 1)
             if (weather != null) {
                 if (weatherIcon != null) Icono(weatherIcon, 22.dp, Modifier.padding(start = 6.dp))

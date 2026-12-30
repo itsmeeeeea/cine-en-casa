@@ -3,7 +3,6 @@ package es.paco.cine.ui.skin.reloj
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +41,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import es.paco.cine.R
 import es.paco.cine.data.tmdbImage
 import es.paco.cine.ui.AlbumGrid
@@ -76,13 +78,17 @@ private val Cifras = FontFamily(Font(R.font.antonio))
 @Composable
 fun FondoReloj(vm: AppViewModel) {
     val ctx = LocalContext.current
+    val life = LocalLifecycleOwner.current
     val cfg by vm.config.collectAsState()
     val lib by vm.library.collectAsState()
     val fondo by FotosPortada.fondo.collectAsState()
     val album = if (cfg.clockSource == "album") lib.photos.size else 0
     val back = if (cfg.clockSource == "kittv") cfg.background else ""
     LaunchedEffect(cfg.clockSource, cfg.clockDrive, cfg.clockFixed, cfg.clockMinutes, album, back) {
-        while (true) { FotosPortada.run(ctx.applicationContext, vm); delay(200) }
+        // Solo con KITTV delante: no gastar mientras se ve una película.
+        life.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) { FotosPortada.run(ctx.applicationContext, vm); delay(200) }
+        }
     }
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0E12))) {
         fondo?.let { Image(it.blur, null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium, modifier = Modifier.fillMaxSize()) }

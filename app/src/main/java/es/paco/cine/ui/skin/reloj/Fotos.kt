@@ -74,7 +74,9 @@ object FotosPortada {
         }
         state.value = error.ifEmpty { if (list.size == 1) "1 foto" else "${list.size} fotos" }
         if (list.isEmpty()) {
-            show(ctx, "kittv:" + Look.backgroundKey, any = true)
+            // Un corte de red no quita la foto que ya se ve.
+            val origin = if (cfg.clockSource == "drive") "drive:" else "disco:"
+            if (fondo.value == null || !current.startsWith(origin)) show(ctx, "kittv:" + Look.backgroundKey, any = true)
             // Quizá no había red todavía: volver a mirar al rato.
             withTimeoutOrNull(60_000) { skip.receive() }
             return
@@ -87,7 +89,9 @@ object FotosPortada {
             current in list && fondo.value != null -> current
             else -> list.random()
         }
-        while (true) {
+        val since = System.currentTimeMillis()
+        // De vez en cuando se vuelve a mirar la carpeta de Drive, por si hay fotos nuevas.
+        while (cfg.clockSource != "drive" || System.currentTimeMillis() - since < 30 * 60_000L) {
             var ok = want == current && fondo.value != null
             var tries = 0
             // Las que no se pueden abrir, y las verticales si van cambiando solas, se saltan.
