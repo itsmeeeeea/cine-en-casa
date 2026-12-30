@@ -304,6 +304,20 @@ fun SettingsScreen(vm: AppViewModel) {
                 Text(if (n == 1) "1 activa" else "$n activas", color = TextDim, fontSize = 14.sp)
             }
         }
+        item {
+            val drive by vm.driveBoxState.collectAsState()
+            LaunchedEffect(cfg.driveBox, cfg.driveFolders, cfg.driveSaJson) { vm.checkDriveBox() }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingRow("Torrents por Google Drive") {
+                    Pill("Comprobar ahora", onClick = { vm.checkDriveBox() })
+                    Text(drive, color = TextDim, fontSize = 14.sp)
+                }
+                if (phoneUrl != null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QrCode("$phoneUrl/torrent#fuera", 100)
+                    Text("Para dejar torrents desde fuera de casa: escanéalo con el móvil (misma wifi) y pega el enlace de tu carpeta de Drive.", color = TextDim, fontSize = 14.sp, modifier = Modifier.width(460.dp))
+                }
+            }
+        }
         if (cfg.availableShares.isNotEmpty()) {
             item {
                 SettingRow("Carpetas del disco") {

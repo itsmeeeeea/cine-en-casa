@@ -128,6 +128,8 @@ data class ServerConfig(
     // Google Drive: clave JSON de la cuenta de servicio y enlaces de carpetas extra
     val driveSaJson: String = "",
     val driveFolders: List<String> = emptyList(),
+    /** Enlace de la carpeta de Drive de la que se recogen torrents (compartida con quien tenga el enlace). */
+    val driveBox: String = "",
     // Carpetas de cada sección en el disco ("Family/Películas"). Vacío = buscarlas solas.
     val movieDirs: List<String> = emptyList(),
     val seriesDirs: List<String> = emptyList(),

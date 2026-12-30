@@ -40,7 +40,7 @@ class InboxJob : JobService() {
             runCatching {
                 // Solo con crear el gestor siguen las descargas pendientes (TorrentService lo mantiene despierto).
                 repo.torrents.resumeAuto()
-                if (es.paco.cine.data.Drive.enabled(repo.config.value)) {
+                if (repo.driveInbox.on) {
                     // Recién encendido puede tardar en haber red.
                     while (!stopped && System.currentTimeMillis() - t < 4 * 60_000 && (repo.driveInbox.lastOk < t || repo.torrents.resolving)) {
                         if (repo.driveInbox.lastOk < t) repo.driveInbox.poll()

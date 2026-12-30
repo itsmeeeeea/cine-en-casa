@@ -89,11 +89,29 @@ class Repository private constructor(private val context: Context) {
     /** Buzón de Google Drive para mandar torrents desde fuera de casa. */
     val driveInbox: DriveInbox by lazy {
         DriveInbox(object : DriveInbox.Source {
-            override val on get() = Drive.enabled(_config.value)
-            override fun roots() = Drive.sharedFolders(_config.value)
-            override fun list(folder: String) = Drive.children(_config.value, folder)
-            override fun read(e: DriveInbox.Entry) = Drive.read(_config.value, e)
+            private val web = DrivePublic()
+            private val account get() = Drive.enabled(_config.value)
+            /** Carpetas que se leen por su enlace, sin cuenta. */
+            private val open = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+            override val on get() = account || _config.value.driveBox.isNotBlank() || _config.value.driveFolders.isNotEmpty()
+            override fun box() = Drive.folderId(_config.value.driveBox)?.let { open += it; DriveInbox.Entry(it, "Torrents", true, false, 0, 0) }
+            override fun roots() = if (account) Drive.sharedFolders(_config.value)
+                // Un enlace que no se puede leer no impide mirar los demás.
+                else _config.value.driveFolders.mapNotNull { Drive.folderId(it) }.mapNotNull { id ->
+                    runCatching { DriveInbox.Entry(id, web.folder(id).first, true, false, 0, 0).also { open += id } }.getOrNull()
+                }
+            override fun list(folder: String) = if (folder in open) web.folder(folder).second.onEach { open += it.id } else Drive.children(_config.value, folder)
+            override fun read(e: DriveInbox.Entry) = if (e.id in open) web.read(e) else Drive.read(_config.value, e)
         }) { torrents }
+    }
+
+    /** Guarda la carpeta de Drive para torrents si se puede leer. Devuelve el aviso para el usuario. */
+    fun setDriveBox(link: String): String {
+        if (link == "quitar") { saveConfig(_config.value.copy(driveBox = "")); return "Carpeta quitada" }
+        val id = Drive.folderId(link) ?: error("Eso no es el enlace de una carpeta de Drive")
+        val (name, files) = try { DrivePublic().folder(id) } catch (e: java.io.IOException) { error("No se puede conectar con Google Drive") }
+        saveConfig(_config.value.copy(driveBox = link.trim()))
+        return "Conectada la carpeta «$name» (" + (if (files.size == 1) "1 elemento" else "${files.size} elementos") + "). KITTV la mira cada minuto."
     }
 
     /** Lee los .torrent de la carpeta Torrents del disco. */

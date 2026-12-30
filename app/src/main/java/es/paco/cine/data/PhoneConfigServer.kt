@@ -22,6 +22,7 @@ class PhoneConfigServer(
     @Volatile var onTorrent: ((ByteArray, String?, Boolean) -> String)? = null
     /** Código para la extensión de Chrome («192.168.1.40/12345678»). */
     @Volatile var extensionCode: (() -> String?)? = null
+    @Volatile var onDrive: ((String) -> String)? = null
     /** Búsqueda escrita en el móvil, y dirección de una fuente nueva. */
     @Volatile var onSearch: ((String) -> String)? = null
     @Volatile var onSource: ((String) -> String)? = null
@@ -115,6 +116,7 @@ class PhoneConfigServer(
             val text by lazy { String(body, Charsets.UTF_8).trim() }
             when {
                 target.startsWith("/torrent/search") -> onSearch!!(text.take(200))
+                target.startsWith("/torrent/drive") -> onDrive!!(text)
                 target.startsWith("/torrent/source") -> onSource!!(text)
                 else -> {
                     require(!target.startsWith("/torrent/magnet") || text.startsWith("magnet:?", true)) { "Eso no es un enlace magnet" }
@@ -180,12 +182,15 @@ fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then
 """
 
     private fun awaySection(c: ServerConfig): String {
-        val mail = Drive.serviceEmail(c)
-            ?: return "<p>Se hace con una carpeta de Google Drive, y antes hay que conectar Drive: en la tele, abre Ajustes, escanea su código y ve al apartado Google Drive.</p>"
-        return "<ol><li>En Google Drive crea una carpeta llamada <b>Torrents</b> y compártela, como lector, con:<br><code style=\"font-size:15px\">${esc(mail)}</code></li>" +
-            "<li>Guarda ahí los archivos .torrent desde donde estés.</li>" +
-            "<li>Para enlaces magnet, crea en esa carpeta un documento de Google y pégalos dentro, uno por línea. Puedes seguir añadiendo al mismo.</li></ol>" +
-            "<p>KITTV los recoge al encender la tele. Si dentro creas las carpetas Películas y Series, cada cosa irá a su sitio sin preguntarte.</p>"
+        val steps = "<ol><li>En Google Drive crea una carpeta y compártela: «Compartir», «Acceso general», <b>«Cualquier persona con el enlace»</b>, como lector.</li>" +
+            "<li>Pulsa «Copiar enlace» y pégalo aquí.</li></ol>"
+        val use = "<p>Guarda en ella archivos .torrent desde donde estés. Para enlaces magnet, crea dentro un documento de Google y pégalos, uno por línea. KITTV los recoge al encender la tele. " +
+            "Si dentro creas las carpetas Películas y Series, cada cosa irá a su sitio sin preguntarte.</p>"
+        val mail = Drive.serviceEmail(c)?.let { "<p><small>También vale una carpeta llamada Torrents compartida con ${esc(it)}.</small></p>" }.orEmpty()
+        return (if (c.driveBox.isBlank()) steps else "<p>✓ Carpeta conectada.</p>") +
+            "<label for=\"dr\">Enlace de la carpeta de Google Drive</label><input id=\"dr\" inputmode=\"url\" autocapitalize=\"none\" autocorrect=\"off\" value=\"${esc(c.driveBox)}\">" +
+            "<button onclick=\"send('/torrent/drive',val('dr'))\">Conectar carpeta</button>" +
+            (if (c.driveBox.isBlank()) "" else "<button style=\"background:#333\" onclick=\"send('/torrent/drive','quitar','dr')\">Quitar carpeta</button>") + use + mail
     }
 
     private fun fixSection(): String {

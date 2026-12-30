@@ -361,6 +361,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Lo que se manda desde la página /torrent del móvil.
         phoneServer.onTorrent = { data, dest, down -> repo.torrents.receive(data, dest, down).text }
+        phoneServer.onDrive = { link -> repo.setDriveBox(link).also { _status.value = it; if (link != "quitar") viewModelScope.launch(Dispatchers.IO) { checkDriveBox() } } }
         phoneServer.extensionCode = { phoneServer.address()?.let { it.removePrefix("http://").substringBefore(':') + "/" + config.value.inboxCode } }
         phoneServer.onSearch = { q ->
             viewModelScope.launch {
@@ -373,6 +374,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val (ok, text) = kotlinx.coroutines.runBlocking { addTorrentSource(url) }
             require(ok) { text }
             text
+        }
+    }
+
+    private val _driveBox = MutableStateFlow("")
+    /** Cómo va la carpeta de Google Drive de la que se recogen torrents. */
+    val driveBoxState = _driveBox.asStateFlow()
+
+    fun checkDriveBox() {
+        _driveBox.value = "Comprobando…"
+        viewModelScope.launch(Dispatchers.IO) {
+            val inbox = repo.driveInbox
+            val added = inbox.poll()
+            _driveBox.value = when {
+                !inbox.on -> "Sin conectar"
+                inbox.error != null -> "Falla: ${inbox.error}"
+                inbox.folders == 0 -> "No encuentro ninguna carpeta de torrents"
+                added.isNotEmpty() -> "Conectada. Recogido: " + added.joinToString(" · ").take(160)
+                else -> "Conectada. ${inbox.seen} " + (if (inbox.seen == 1) "archivo" else "archivos") + ", nada nuevo que recoger"
+            }
         }
     }
 
