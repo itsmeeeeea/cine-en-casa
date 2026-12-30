@@ -171,7 +171,7 @@ private fun PortadaReloj(vm: AppViewModel, listState: LazyListState) {
     }
 
     InicioContent(vm, listState) {
-        Box(Modifier.fillMaxWidth().height(720.dp)) {
+        Box(Modifier.fillMaxWidth().height(720.dp).portadaEntera()) {
             Portada(
                 date = now.format(FECHA).replaceFirstChar { it.uppercase() },
                 weather = extras.weather?.let { "${it.temp}° ${it.description}".trim() },
@@ -208,10 +208,7 @@ private fun PortadaReloj(vm: AppViewModel, listState: LazyListState) {
                     if ((vm.lastHomeFocus ?: "series") == key) LaunchedEffect(again) { runCatching { fr.requestFocus() } }
                     Modifier.focusRequester(fr)
                 },
-                onFocused = { key ->
-                    vm.lastHomeFocus = key
-                    if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) scope.launch { listState.animateScrollToItem(0) }
-                },
+                onFocused = { key -> vm.lastHomeFocus = key },
             )
         }
     }
