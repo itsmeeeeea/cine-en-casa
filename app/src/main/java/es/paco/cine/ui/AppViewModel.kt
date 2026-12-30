@@ -80,6 +80,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val tab = MutableStateFlow(Tab.MiTv)
     val subTab = MutableStateFlow(SubTab.Inicio)
 
+    /** Pedir el salvapantallas sin esperar. */
+    val saverNow = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Sube al pedir que la portada vuelva a poner el foco. */
+    val homeFocusAgain = MutableStateFlow(0)
+
     /** Key of the last focused card on the home screen, to put the focus back when returning. */
     var lastHomeFocus: String? = null
 
@@ -388,6 +394,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Lo que se manda desde la página /torrent del móvil.
         phoneServer.onTorrent = { data, dest, down -> repo.torrents.receive(data, dest, down).text }
         phoneServer.onDrive = { link -> repo.setDriveBox(link).also { _status.value = it; if (link != "quitar") viewModelScope.launch(Dispatchers.IO) { checkDriveBox() } } }
+        phoneServer.onPhotos = { link -> setClockDrive(link).also { _status.value = it } }
         phoneServer.extensionCode = { phoneServer.address()?.let { it.removePrefix("http://").substringBefore(':') + "/" + config.value.inboxCode } }
         phoneServer.onCalendar = { refreshCalendar() ?: (false to "Calendario: falta el enlace") }
         phoneServer.onSearch = { q ->
@@ -402,6 +409,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             require(ok) { text }
             text
         }
+    }
+
+    /** Guarda la carpeta de Drive con las fotos de la portada si se puede leer. Devuelve el aviso. */
+    private fun setClockDrive(link: String): String {
+        if (link == "quitar") { update { it.copy(clockDrive = "", clockSource = "album") }; return "Carpeta de fotos quitada" }
+        val id = es.paco.cine.data.Drive.folderId(link) ?: error("Eso no es el enlace de una carpeta de Drive")
+        val (name, n) = try { es.paco.cine.ui.skin.reloj.FotosPortada.drive(id) } catch (e: java.io.IOException) { error("No se puede conectar con Google Drive") }
+        require(n.isNotEmpty()) { "La carpeta «$name» no tiene fotos" }
+        update { it.copy(clockDrive = link.trim(), clockSource = "drive") }
+        return "Conectada la carpeta «$name» (" + (if (n.size == 1) "1 foto" else "${n.size} fotos") + ")"
     }
 
     private val _driveBox = MutableStateFlow("")

@@ -170,9 +170,7 @@ fun TopBar(vm: AppViewModel, tabFocus: FocusRequester) {
         Spacer(Modifier.weight(1f))
         // Pastilla 2: tiempo, hora y avisos. Solo los avisos se pueden seleccionar, y solo si los hay.
         val w = extras.weather
-        // La campana junta los avisos del tiempo y lo que queda hoy en el calendario.
-        val today = extras.events.filter { it.isOn(now.toLocalDate()) && it.end.isAfter(now) }
-        val bell = extras.warnings.map { "⚠ " + it.text } + today.map { "${eventDay(it.start, it.allDay)} · ${it.title}" }
+        val bell = bellLines(extras, now)
         PillGroup {
             if (w != null) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -211,6 +209,7 @@ fun SubTabs(vm: AppViewModel) {
 
 @Composable
 fun HomeScreen(vm: AppViewModel, listState: LazyListState) {
+    if (es.paco.cine.ui.skin.Skins.isReloj) { es.paco.cine.ui.skin.reloj.RelojHome(vm, listState); return }
     val tab by vm.tab.collectAsState()
     val sub by vm.subTab.collectAsState()
     val tabFocus = remember { FocusRequester() }
@@ -241,7 +240,7 @@ fun SectionHeader(text: String) {
 }
 
 @Composable
-private fun InicioContent(vm: AppViewModel, listState: LazyListState) {
+internal fun InicioContent(vm: AppViewModel, listState: LazyListState, header: (@Composable () -> Unit)? = null) {
     val ctx = LocalContext.current
     val lib by vm.library.collectAsState()
     val prog by vm.progress.collectAsState()
@@ -260,7 +259,8 @@ private fun InicioContent(vm: AppViewModel, listState: LazyListState) {
         return Modifier.focusRequester(fr)
     }
 
-    LazyColumn(state = listState, contentPadding = PaddingValues(top = 18.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    LazyColumn(state = listState, contentPadding = PaddingValues(top = if (header == null) 18.dp else 0.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        if (header != null) item("header") { header() }
         if (lib.movies.isEmpty() && lib.shows.isEmpty()) {
             item("empty") {
                 Text(
@@ -386,7 +386,7 @@ fun CycleChip(label: String, options: List<String>, value: String, onChange: (St
 }
 
 @Composable
-private fun PosterGrid(vm: AppViewModel, shows: Boolean) {
+internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
     val lib by vm.library.collectAsState()
     val prog by vm.progress.collectAsState()
     var estado by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Todas") }
@@ -447,7 +447,7 @@ private fun PosterGrid(vm: AppViewModel, shows: Boolean) {
 }
 
 @Composable
-private fun AlbumGrid(vm: AppViewModel) {
+internal fun AlbumGrid(vm: AppViewModel) {
     val ctx = LocalContext.current
     val lib by vm.library.collectAsState()
     var tipo by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("Todo") }
@@ -504,6 +504,11 @@ private fun AlbumGrid(vm: AppViewModel) {
         }
     }
 }
+
+/** Lo que cuenta la campana: los avisos del tiempo y lo que queda hoy en el calendario. */
+internal fun bellLines(extras: Extras, now: LocalDateTime): List<String> =
+    extras.warnings.map { "⚠ " + it.text } +
+        extras.events.filter { it.isOn(now.toLocalDate()) && it.end.isAfter(now) }.map { "${eventDay(it.start, it.allDay)} · ${it.title}" }
 
 private fun eventDay(t: LocalDateTime, allDay: Boolean): String {
     val today = java.time.LocalDate.now()

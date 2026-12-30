@@ -1,0 +1,165 @@
+package es.paco.cine.ui.skin.reloj
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.ui.graphics.asImageBitmap
+import coil.imageLoader
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import coil.size.Dimension
+import coil.size.Size
+import es.paco.cine.data.Drive
+import es.paco.cine.data.DriveInbox
+import es.paco.cine.data.DrivePublic
+import es.paco.cine.data.SmbImage
+import es.paco.cine.ui.AppViewModel
+import es.paco.cine.ui.Look
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.ByteBuffer
+
+/**
+ * Las fotos de la portada del reloj. Cada una se nombra con su origen delante: "disco:ruta" (Álbum),
+ * "drive:id" (carpeta de Drive compartida por enlace) o "kittv:clave" (fondos de la app).
+ */
+object FotosPortada {
+    private const val W = 1920
+    private const val H = 1080
+    private const val SMALL = 480
+    private const val TRIES = 8
+
+    val fondo = MutableStateFlow<Fondo?>(null)
+    /** Qué pasa con las fotos, para enseñarlo en Ajustes. */
+    val state = MutableStateFlow("")
+    /** La que se ve. */
+    @Volatile var current = ""
+        private set
+    private val skip = Channel<Unit>(Channel.CONFLATED)
+
+    /** Pasar a otra foto. Con la opción «Fija», la nueva se queda fija. */
+    fun next() { skip.trySend(Unit) }
+
+    private val photo = Regex("(?i).*\\.(jpe?g|png|webp|heic|heif)$")
+
+    /** Nombre de una carpeta de Drive y las fotos que tiene (también en sus subcarpetas). */
+    fun drive(id: String): Pair<String, List<String>> {
+        val web = DrivePublic()
+        val (name, list) = web.folder(id)
+        val inside = list.filter { it.folder }.take(20).flatMap { runCatching { web.folder(it.id).second }.getOrDefault(emptyList()) }
+        return name to (list + inside).filter { !it.folder && !it.doc && photo.matches(it.name) }.map { "drive:" + it.id }.distinct()
+    }
+
+    /** Mantiene la foto mientras la skin está puesta. Se relanza al cambiar el origen o el modo. */
+    suspend fun run(ctx: Context, vm: AppViewModel) {
+        val cfg = vm.config.value
+        val backs = Look.backgrounds.keys.map { "kittv:$it" }
+        var error = ""
+        val list = when (cfg.clockSource) {
+            "drive" -> withContext(Dispatchers.IO) {
+                val id = Drive.folderId(cfg.clockDrive)
+                if (id == null) { error = "Falta conectar la carpeta de Drive"; emptyList() }
+                else runCatching { drive(id).second }.getOrElse {
+                    error = if (it is DriveInbox.NotShared) "Drive: ${it.message}" else "No se puede leer la carpeta de Drive"
+                    emptyList()
+                }.ifEmpty { if (error.isEmpty()) error = "La carpeta de Drive no tiene fotos"; emptyList() }
+            }
+            "kittv" -> backs
+            else -> vm.library.value.photos.filter { !it.isVideo }.map { "disco:" + it.path }.ifEmpty { error = "El Álbum no tiene fotos"; emptyList() }
+        }
+        state.value = error.ifEmpty { if (list.size == 1) "1 foto" else "${list.size} fotos" }
+        if (list.isEmpty()) {
+            show(ctx, "kittv:" + Look.backgroundKey, any = true)
+            // Quizá no había red todavía: volver a mirar al rato.
+            withTimeoutOrNull(60_000) { skip.receive() }
+            return
+        }
+        // En los fondos de KITTV la fija es la elegida en Ajustes → Fondo.
+        val fixed = cfg.clockFixed || cfg.clockSource == "kittv"
+        var want = when {
+            cfg.clockSource == "kittv" -> "kittv:" + cfg.background
+            fixed && cfg.clockPhoto in list -> cfg.clockPhoto
+            current in list && fondo.value != null -> current
+            else -> list.random()
+        }
+        while (true) {
+            var ok = want == current && fondo.value != null
+            var tries = 0
+            // Las que no se pueden abrir, y las verticales si van cambiando solas, se saltan.
+            while (!ok && tries < TRIES) {
+                ok = show(ctx, want, any = fixed || list.size < 4 || tries == TRIES - 1)
+                if (!ok) want = other(list, want, fixed)
+                tries++
+            }
+            if (!ok) {
+                state.value = "No se pueden abrir las fotos"
+                if (fondo.value == null) show(ctx, "kittv:" + Look.backgroundKey, any = true)
+            } else {
+                if (cfg.clockSource == "kittv") { if (vm.config.value.background != want.substringAfter(':')) vm.update { it.copy(background = want.substringAfter(':')) } }
+                else if (fixed && vm.config.value.clockPhoto != want) vm.update { it.copy(clockPhoto = want) }
+            }
+            if (ok && fixed) skip.receive() else withTimeoutOrNull(if (ok) cfg.clockMinutes * 60_000L else 60_000L) { skip.receive() }
+            want = other(list, want, fixed)
+        }
+    }
+
+    private fun other(list: List<String>, now: String, inOrder: Boolean): String =
+        if (inOrder) list[(list.indexOf(now) + 1) % list.size] else list.filter { it != now }.ifEmpty { list }.random()
+
+    /** Carga, prepara y enseña una foto. False si no se puede, o si es vertical y no vale cualquiera ([any]). */
+    private suspend fun show(ctx: Context, key: String, any: Boolean): Boolean = withContext(Dispatchers.Default) {
+        try {
+            val src = load(ctx, key) ?: return@withContext false
+            if (!any && src.height > src.width) return@withContext false
+            fondo.value = prepare(src)
+            current = key
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { false }
+    }
+
+    private suspend fun load(ctx: Context, key: String): Bitmap? {
+        val id = key.substringAfter(':')
+        return when (key.substringBefore(':')) {
+            "kittv" -> BitmapFactory.decodeResource(ctx.resources, (Look.backgrounds[id] ?: Look.backgrounds.values.first()).second, BitmapFactory.Options().apply { inScaled = false })
+            "disco" -> decode(ctx, SmbImage(id))
+            // Drive la da ya reducida, y en JPEG aunque sea de iPhone (HEIC). Si no, la original.
+            else -> decode(ctx, "https://drive.google.com/thumbnail?id=$id&sz=w$W")
+                ?: withContext(Dispatchers.IO) { runCatching { DrivePublic().read(DriveInbox.Entry(id, "", false, false, 0, 0)) }.getOrNull() }?.let { decode(ctx, ByteBuffer.wrap(it)) }
+        }
+    }
+
+    private suspend fun decode(ctx: Context, data: Any): Bitmap? {
+        val r = ctx.imageLoader.execute(
+            ImageRequest.Builder(ctx).data(data).size(Size(Dimension(W), Dimension.Undefined)).allowHardware(false).allowRgb565(false)
+                .bitmapConfig(Bitmap.Config.ARGB_8888).memoryCachePolicy(CachePolicy.DISABLED).build(),
+        )
+        return ((r as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+    }
+
+    private fun prepare(src: Bitmap): Fondo {
+        // Al ancho de la tele; de las altas, como mucho 4:3 (algo más de la parte de arriba).
+        val k = maxOf(W / src.width.toFloat(), H / src.height.toFloat())
+        val cw = (W / k).toInt().coerceAtMost(src.width)
+        val ch = (W * 3 / 4 / k).toInt().coerceIn(1, src.height)
+        val fh = (ch * W / cw).coerceIn(H, W * 3 / 4)
+        val part = Bitmap.createBitmap(src, (src.width - cw) / 2, ((src.height - ch) * 0.35f).toInt(), cw, ch)
+        val big = Bitmap.createScaledBitmap(part, W, fh, true).let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
+        val sh = SMALL * fh / W
+        val half = Bitmap.createScaledBitmap(big, SMALL * 2, sh * 2, true)
+        val small = Bitmap.createScaledBitmap(half, SMALL, sh, true)
+        val p = preparar(pixels(small, 0, 0, SMALL, sh), SMALL, sh, W, fh, H) { x, y, w, h -> pixels(big, x, y, w, h) }
+        val photo = if (fh == H) big else Bitmap.createBitmap(big, 0, p.cropY, W, H)
+        val bw = 160; val bh = 90
+        val tiny = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(photo, bw * 3, bh * 3, true), bw, bh, true)
+        val blur = Bitmap.createBitmap(desenfocar(pixels(tiny, 0, 0, bw, bh), bw, bh, 7), bw, bh, Bitmap.Config.ARGB_8888)
+        val front = p.front?.let { Bitmap.createBitmap(it, p.fw, p.fh, Bitmap.Config.ARGB_8888) }
+        return Fondo(photo.asImageBitmap(), blur.asImageBitmap(), front?.asImageBitmap(), p.fy.toFloat() / H, p.fh.toFloat() / H, p.top, p.height, p.shade)
+    }
+
+    private fun pixels(b: Bitmap, x: Int, y: Int, w: Int, h: Int) = IntArray(w * h).also { b.getPixels(it, 0, w, x, y, w, h) }
+}

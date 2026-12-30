@@ -147,7 +147,7 @@ fun SearchScreen(vm: AppViewModel) {
 }
 
 @Composable
-private fun SettingRow(label: String, content: @Composable () -> Unit) {
+internal fun SettingRow(label: String, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextDim, fontSize = 15.sp, modifier = Modifier.width(170.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { content() }
@@ -201,7 +201,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
-        item {
+        if (es.paco.cine.ui.skin.Skins.isReloj) item { es.paco.cine.ui.skin.reloj.AjustesReloj(vm, phoneUrl) }
+        if (!es.paco.cine.ui.skin.Skins.isReloj || cfg.clockSource == "kittv") item {
             SettingRow("Fondo") {
                 Look.backgrounds.forEach { (k, v) -> Pill(v.first, selected = cfg.background == k, onClick = { vm.update { it.copy(background = k) } }) }
             }

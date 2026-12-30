@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
                     es.paco.cine.ui.Look.accentKey = cfg.accent
                     es.paco.cine.ui.Look.backgroundKey = cfg.background
                 }
+                // Botón de la luna (skin Reloj gigante): salvapantallas ya.
+                LaunchedEffect(Unit) { vm.saverNow.collect { saverOn = true } }
                 // Salvapantallas: tras X minutos sin tocar el mando.
                 LaunchedEffect(cfg.screensaver, cfg.screensaverMin) {
                     while (true) {
@@ -111,7 +113,7 @@ class MainActivity : ComponentActivity() {
                         } else false
                     },
                 ) {
-                    es.paco.cine.ui.AppBackground()
+                    if (es.paco.cine.ui.skin.Skins.isReloj) es.paco.cine.ui.skin.reloj.FondoReloj(vm) else es.paco.cine.ui.AppBackground()
                     when (val s = stack.last()) {
                         Screen.Home -> HomeScreen(vm, homeListState)
                         is Screen.MovieDetail -> MovieDetailScreen(vm, s.path)

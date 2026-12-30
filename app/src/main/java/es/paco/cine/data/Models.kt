@@ -111,6 +111,14 @@ data class ServerConfig(
     // Mosca: logo de KITTV sobre el vídeo. "no", "arriba_izq" o "abajo_der"
     val bug: String = "no",
     val background: String = "telon",
+    // Skin «Reloj gigante»: de dónde salen las fotos ("album", "drive" o "kittv"), si cambian solas y cada cuánto
+    val clockSource: String = "album",
+    /** Enlace de la carpeta de Drive con las fotos (compartida con quien tenga el enlace). */
+    val clockDrive: String = "",
+    val clockFixed: Boolean = false,
+    /** La foto fija. */
+    val clockPhoto: String = "",
+    val clockMinutes: Int = 5,
     val accent: String = "amarillo",
     // Salvapantallas: "fotos", "camaras" o "ambas"; "no" lo desactiva
     val screensaver: String = "fotos",

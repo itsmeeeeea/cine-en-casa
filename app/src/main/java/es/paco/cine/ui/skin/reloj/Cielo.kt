@@ -70,7 +70,7 @@ class Cielo private constructor(
         }
 
         /** Media en un cuadrado de lado 2r+1. */
-        private fun box(s: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        internal fun box(s: FloatArray, w: Int, h: Int, r: Int): FloatArray {
             val t = FloatArray(w * h)
             val o = FloatArray(w * h)
             for (y in 0 until h) {
@@ -246,4 +246,14 @@ fun preparar(small: IntArray, w: Int, h: Int, bw: Int, bh: Int, vh: Int, read: (
     val px = read(x0, cropY + y0, fw, fh)
     sky.cut(px, x0, cropY + y0, fw, fh, bw, bh)
     return Preparado(cropY, p.top, p.height, shade, px, y0, fw, fh)
+}
+
+/** Desenfoque fuerte de una imagen pequeña (tres medias seguidas). */
+fun desenfocar(px: IntArray, w: Int, h: Int, r: Int): IntArray {
+    val ch = intArrayOf(16, 8, 0).map { sh ->
+        var c = FloatArray(w * h) { (px[it] shr sh and 255).toFloat() }
+        repeat(3) { c = Cielo.box(c, w, h, r) }
+        c
+    }
+    return IntArray(w * h) { (255 shl 24) or (ch[0][it].toInt() shl 16) or (ch[1][it].toInt() shl 8) or ch[2][it].toInt() }
 }

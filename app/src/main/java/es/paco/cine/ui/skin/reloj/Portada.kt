@@ -34,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -126,7 +129,8 @@ fun FotoConReloj(fondo: Fondo?, time: String, font: FontFamily) {
             if (f != null) drawImage(f.photo, dstSize = full, filterQuality = FilterQuality.Medium)
             // Arriba, para los botones y el reloj; abajo, para la fila de iconos.
             val shade = f?.shade ?: 0f
-            drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.22f + shade), 0.5f to Color.Black.copy(alpha = shade), 0.75f to Color.Transparent))
+            val veil = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.22f + shade), 0.5f to Color.Black.copy(alpha = shade), 0.75f to Color.Transparent)
+            drawRect(veil)
             val k = size.height / 720f
             val top = (f?.clockTop ?: Medidas.NORMAL) * size.height
             val digits = (f?.clockHeight ?: Medidas.ALTO) * size.height
@@ -141,12 +145,11 @@ fun FotoConReloj(fondo: Fondo?, time: String, font: FontFamily) {
                 val y = (f.frontTop * size.height).toInt()
                 val x = (Medidas.IZQ * size.width).toInt()
                 val dst = IntSize((Medidas.DER * size.width).toInt() - x, ((f.frontTop + f.frontHeight) * size.height).toInt() - y)
+                // El mismo velo que lleva la foto, solo sobre el recorte, para que no se note la unión.
+                drawContext.canvas.saveLayer(Rect(0f, 0f, size.width, size.height), Paint())
                 drawImage(f.front, dstOffset = IntOffset(x, y), dstSize = dst, filterQuality = FilterQuality.Medium)
-                // El mismo velo que lleva la foto, para que no se note el recorte.
-                if (shade > 0f) drawImage(
-                    f.front, dstOffset = IntOffset(x, y), dstSize = dst, filterQuality = FilterQuality.Medium,
-                    alpha = shade * 0.8f, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black),
-                )
+                drawRect(veil, blendMode = BlendMode.SrcAtop)
+                drawContext.canvas.restore()
             }
             drawRect(Brush.verticalGradient(0.58f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.62f)))
         }

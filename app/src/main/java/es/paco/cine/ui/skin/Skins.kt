@@ -21,21 +21,25 @@ data class SkinInfo(val key: String, val name: String)
 object Skins {
     const val CLASICO = "clasico"
     const val CINEMA = "cinema"
+    const val RELOJ = "reloj"
 
     /** Skins disponibles, en el orden en que salen en Ajustes. */
     val all = listOf(
         SkinInfo(CLASICO, "Clásico"),
         SkinInfo(CINEMA, "Cinema Editorial"),
+        SkinInfo(RELOJ, "Reloj gigante"),
     )
 
     /** Skins que ya tienen pantallas propias y se pueden elegir en Ajustes. */
     val selectable: List<SkinInfo> get() = all.filter { it.key in ready }
-    private val ready = setOf(CLASICO)
+    private val ready = setOf(CLASICO, RELOJ)
 
     /** Skin elegida (se copia de la configuración al arrancar y al cambiarla). */
     var current by mutableStateOf(CLASICO)
 
     val isCinema: Boolean get() = current == CINEMA && CINEMA in ready
+    /** Portada con el reloj gigante dentro de una foto. Usa los acentos de Clásico. */
+    val isReloj: Boolean get() = current == RELOJ
 
     /** Colores de acento de cada skin. Las claves (amarillo, rojo…) son las mismas en todas. */
     private val accentColors = mapOf(

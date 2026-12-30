@@ -25,6 +25,8 @@ class PhoneConfigServer(
     /** Comprueba el enlace del calendario recién guardado: (¿funciona?, texto para el móvil). */
     @Volatile var onCalendar: (() -> Pair<Boolean, String>)? = null
     @Volatile var onDrive: ((String) -> String)? = null
+    /** Carpeta de Drive con las fotos de la portada (skin Reloj gigante). */
+    @Volatile var onPhotos: ((String) -> String)? = null
     /** Búsqueda escrita en el móvil, y dirección de una fuente nueva. */
     @Volatile var onSearch: ((String) -> String)? = null
     @Volatile var onSource: ((String) -> String)? = null
@@ -69,7 +71,7 @@ class PhoneConfigServer(
         val header = headerBytes.toString()
         val requestLine = header.lineSequence().firstOrNull().orEmpty()
         val length = Regex("(?i)content-length:\\s*(\\d+)").find(header)?.groupValues?.get(1)?.toInt() ?: 0
-        if (requestLine.substringAfter(' ').startsWith("/torrent")) { torrent(socket, input, requestLine, length); return }
+        if (requestLine.substringAfter(' ').let { it.startsWith("/torrent") || it.startsWith("/fotos") }) { torrent(socket, input, requestLine, length); return }
         var saved = false
         var calendar: Pair<Boolean, String>? = null
         if (requestLine.startsWith("POST") && length in 1..200_000) {
@@ -106,7 +108,7 @@ class PhoneConfigServer(
 
     /** /torrent: página para pegar un magnet o subir un .torrent; los envíos llegan en crudo. */
     private fun torrent(socket: Socket, input: java.io.InputStream, requestLine: String, length: Int) {
-        if (!requestLine.startsWith("POST")) { respond(socket, "200 OK", "text/html", torrentPage()); return }
+        if (!requestLine.startsWith("POST")) { respond(socket, "200 OK", "text/html", if (requestLine.substringAfter(' ').startsWith("/fotos")) photosPage(current()) else torrentPage()); return }
         val target = requestLine.split(' ')[1]
         val dest = Regex("dest=(movies|series)").find(target)?.groupValues?.get(1)
         val r = runCatching {
@@ -121,6 +123,7 @@ class PhoneConfigServer(
             val text by lazy { String(body, Charsets.UTF_8).trim() }
             when {
                 target.startsWith("/torrent/search") -> onSearch!!(text.take(200))
+                target.startsWith("/fotos") -> onPhotos!!(text)
                 target.startsWith("/torrent/drive") -> onDrive!!(text)
                 target.startsWith("/torrent/source") -> onSource!!(text)
                 else -> {
@@ -131,6 +134,29 @@ class PhoneConfigServer(
         }
         respond(socket, if (r.isSuccess) "200 OK" else "400 Bad Request", "text/plain", r.getOrElse { it.message ?: "No se ha podido añadir" })
     }
+
+    /** /fotos: la carpeta de Drive con las fotos de la portada (skin Reloj gigante). */
+    private fun photosPage(c: ServerConfig): String = """
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITTV · Fotos de la portada</title>
+<style>body{font-family:system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:20px;max-width:560px;line-height:1.45}
+label{display:block;margin:20px 0 6px;color:#bbb;font-size:14px}input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:8px;border:1px solid #444;background:#111;color:#fff}
+button{margin-top:12px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#e50914;color:#fff}
+#r{padding:12px;border-radius:8px;margin-top:20px;display:none}</style></head><body>
+<h2>Fotos de la portada</h2>
+${if (c.clockDrive.isBlank()) "" else "<p>✓ Carpeta conectada. Las fotos nuevas que subas aparecen solas.</p>"}
+<ol><li>En Google Drive crea una carpeta para las fotos y compártela: «Compartir», «Acceso general», <b>«Cualquier persona con el enlace»</b>, como lector.</li><li>Pulsa «Copiar enlace» y pégalo aquí.</li></ol>
+<label for="u">Enlace de la carpeta de Google Drive</label><input id="u" inputmode="url" autocapitalize="none" autocorrect="off" value="${esc(c.clockDrive)}">
+<button onclick="send(document.getElementById('u').value.trim())">Conectar carpeta</button>
+${if (c.clockDrive.isBlank()) "" else "<button style=\"background:#333\" onclick=\"send('quitar')\">Quitar carpeta</button>"}
+<div id="r" role="status"></div>
+<p>Quedan mejor las fotos horizontales con cielo en la parte de arriba: el reloj se mete detrás del paisaje. Quien tenga el enlace puede ver las fotos, así que no pongas ahí las familiares.</p>
+<script>
+function say(t,ok){var r=document.getElementById('r');r.style.display='block';r.style.background=ok?'#1b5e20':'#7f1d1d';r.textContent=t}
+function send(b){if(!b){say('Falta pegar el enlace',0);return}say('Un momento…',1);
+fetch('/fotos',{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok)})}).catch(function(){say('KITTV no contesta. Deja abierta la pantalla de Ajustes en la tele y vuelve a pulsar.',0)})}
+</script></body></html>
+"""
 
     private fun torrentPage(): String = """
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
