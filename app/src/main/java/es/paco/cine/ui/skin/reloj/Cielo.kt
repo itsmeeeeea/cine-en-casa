@@ -237,7 +237,7 @@ fun preparar(small: IntArray, w: Int, h: Int, bw: Int, bh: Int, vh: Int, read: (
         val c = small[y * w + x]
         sum += ((c shr 16 and 255) * 0.299 + (c shr 8 and 255) * 0.587 + (c and 255) * 0.114) / 255; n++
     }
-    val shade = ((sum / max(1, n) - 0.55) * 0.85).coerceIn(0.0, 0.36).toFloat()
+    val shade = ((sum / max(1, n) - 0.58) * 0.7).coerceIn(0.0, 0.24).toFloat()
     if (!p.behind || sky == null) return Preparado(cropY, p.top, p.height, shade, null, 0, 0, 0)
     val x0 = (Medidas.IZQ * bw).toInt()
     val fw = (Medidas.DER * bw).toInt() - x0
