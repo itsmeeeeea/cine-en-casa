@@ -639,6 +639,7 @@ class PlayerActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize()) {
             if (item.path.startsWith("radio:")) RadioVisual(item)
             if (saver < 0 && !item.path.startsWith("radio:")) es.paco.cine.ui.ChannelBug(repo.config.value.bug)
+            es.paco.cine.ui.CalendarToast({ repo.config.value.calAlert }, playing = saver < 0 && !item.path.startsWith("radio:"))
             if (buffering && error == null) {
                 val live = es.paco.cine.data.TorrentManager.current?.takeIf { es.paco.cine.data.TorrentManager.isTorrent(item.path) }?.live?.collectAsState()?.value?.get(item.path)
                 Text(if (live != null) "Descargando… ${live.text}" else "Cargando…", color = Color.White, fontSize = 16.sp, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000)).padding(14.dp))

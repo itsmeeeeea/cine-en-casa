@@ -78,6 +78,8 @@ dependencies {
     implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("org.codelibs:jcifs:2.1.40")
     implementation("com.google.zxing:core:3.5.3")
+    // Calendario: eventos que se repiten
+    implementation("org.dmfs:lib-recur:0.12.2")
     // Torrents (libtorrent); solo la versión del Fire Stick (ARM de 32 bits)
     implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
     implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")

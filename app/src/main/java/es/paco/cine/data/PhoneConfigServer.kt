@@ -22,6 +22,8 @@ class PhoneConfigServer(
     @Volatile var onTorrent: ((ByteArray, String?, Boolean) -> String)? = null
     /** Código para la extensión de Chrome («192.168.1.40/12345678»). */
     @Volatile var extensionCode: (() -> String?)? = null
+    /** Comprueba el enlace del calendario recién guardado: (¿funciona?, texto para el móvil). */
+    @Volatile var onCalendar: (() -> Pair<Boolean, String>)? = null
     @Volatile var onDrive: ((String) -> String)? = null
     /** Búsqueda escrita en el móvil, y dirección de una fuente nueva. */
     @Volatile var onSearch: ((String) -> String)? = null
@@ -69,6 +71,7 @@ class PhoneConfigServer(
         val length = Regex("(?i)content-length:\\s*(\\d+)").find(header)?.groupValues?.get(1)?.toInt() ?: 0
         if (requestLine.substringAfter(' ').startsWith("/torrent")) { torrent(socket, input, requestLine, length); return }
         var saved = false
+        var calendar: Pair<Boolean, String>? = null
         if (requestLine.startsWith("POST") && length in 1..200_000) {
             val body = ByteArray(length)
             var read = 0
@@ -81,10 +84,12 @@ class PhoneConfigServer(
                 val k = it.substringBefore('=', "")
                 if (k.isBlank()) null else URLDecoder.decode(k, "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
             }.toMap()
+            val before = current().icalUrl
             onSave(form)
+            if (current().icalUrl.let { it.isNotBlank() && it != before }) calendar = onCalendar?.invoke()
             saved = true
         }
-        val html = page(current(), saved).toByteArray(Charsets.UTF_8)
+        val html = page(current(), saved, calendar).toByteArray(Charsets.UTF_8)
         val out = socket.getOutputStream()
         out.write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${html.size}\r\nConnection: close\r\n\r\n".toByteArray())
         out.write(html)
@@ -203,15 +208,16 @@ fetch(u+'?dest='+document.getElementById('d').value,{method:'POST',body:b}).then
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
 
-    private fun page(c: ServerConfig, saved: Boolean): String = """
+    private fun page(c: ServerConfig, saved: Boolean, calendar: Pair<Boolean, String>?): String = """
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KITTV · Ajustes</title>
 <style>body{font-family:system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:20px;max-width:560px}
 label{display:block;margin:16px 0 4px;color:#bbb;font-size:14px}input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:8px;border:1px solid #444;background:#111;color:#fff}
 button{margin-top:20px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#e50914;color:#fff}
-.ok{background:#1b5e20;padding:10px;border-radius:8px}small{color:#888}</style></head><body>
+.ok,.no{background:#1b5e20;padding:10px;border-radius:8px}.no{background:#7f1d1d}small{color:#888}</style></head><body>
 <h2>KITTV · Ajustes</h2>
 ${if (saved) "<p class=ok>Guardado. Ya puedes volver a la tele.</p>" else ""}
+${calendar?.let { (ok, t) -> "<p class=${if (ok) "ok" else "no"}>${esc(t)}</p>" }.orEmpty()}
 <form method="post">
 ${fixSection()}
 <h3>General</h3><label>Ciudad (vacío = Manzanares)</label><input name="city" value="${esc(c.city)}">

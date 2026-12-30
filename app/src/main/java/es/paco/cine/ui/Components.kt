@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 
 val Accent = Color(0xFFE50914)
@@ -314,6 +317,36 @@ fun formatRuntime(min: Int?): String = when {
 
 @Composable
 fun Gap(size: Dp) = androidx.compose.foundation.layout.Spacer(Modifier.size(size))
+
+/** Recuadro que avisa de un evento del calendario media hora antes. No quita el foco ni para el vídeo. */
+@Composable
+fun CalendarToast(mode: () -> String, playing: Boolean) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var event by remember { mutableStateOf<es.paco.cine.data.CalEvent?>(null) }
+    LaunchedEffect(owner, playing) {
+        // Solo avisa la pantalla que se está viendo: los menús callan mientras el reproductor está delante.
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            try {
+                while (true) {
+                    val m = mode()
+                    if (m == "siempre" || m == "sin_video" && !playing) event = es.paco.cine.data.CalendarAlerts.next()
+                    if (event != null) { kotlinx.coroutines.delay(15_000); event = null } else kotlinx.coroutines.delay(10_000)
+                }
+            } finally { event = null }
+        }
+    }
+    val e = event ?: return
+    val min = remember(e) { java.time.Duration.between(java.time.LocalDateTime.now(), e.start).toMinutes().toInt() + 1 }
+    Box(Modifier.fillMaxSize().padding(28.dp)) {
+        Column(
+            Modifier.align(Alignment.TopEnd).widthIn(max = 420.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xE6222228)).padding(horizontal = 18.dp, vertical = 12.dp),
+        ) {
+            Text("En $min min · " + e.start.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")), color = Celeste, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(e.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (e.location.isNotBlank()) Text(e.location, color = TextDim, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
 
 /** Mosca: el logo de KITTV en una esquina del vídeo, como el de las cadenas de televisión. */
 @Composable

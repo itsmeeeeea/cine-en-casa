@@ -97,6 +97,8 @@ data class ServerConfig(
     val cityManual: Boolean = false,
     // Calendario (enlace iCal privado)
     val icalUrl: String = "",
+    /** Aviso en pantalla antes de cada evento: "siempre", "sin_video" (no mientras se ve algo) o "campana" (nunca). */
+    val calAlert: String = "siempre",
     // Cámaras Tapo ("Cuenta de la cámara")
     val camUser: String = "",
     val camPass: String = "",
