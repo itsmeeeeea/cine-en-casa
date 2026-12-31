@@ -198,7 +198,7 @@ private fun JobRow(vm: AppViewModel, j: TorrentJob, canMove: Boolean, live: Torr
                 live?.text ?: if (j.done) "Descargado" else "En espera",
                 color = if (live?.error == true) ErrorText else TextDim, fontSize = 14.sp, maxLines = 2, modifier = Modifier.weight(1f),
             )
-            if (live?.error == true) Pill("Reintentar", onClick = { vm.torrents.retry(j.key) })
+            if (live?.error == true || live?.skipped == true) Pill("Reintentar", onClick = { vm.torrents.retry(j.key) })
             Pill(if (j.paused) "Seguir" else "Pausar", onClick = { vm.torrents.setPaused(j.key, !j.paused) })
             if (canMove) Pill("Primero", onClick = { vm.torrents.moveFirst(j.key) })
             Pill("Quitar", onClick = { vm.torrents.cancel(j.key) })

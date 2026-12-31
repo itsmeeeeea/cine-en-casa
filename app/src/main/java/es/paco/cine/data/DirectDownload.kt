@@ -96,6 +96,8 @@ class DirectDownload(
     @Volatile var rounds = 0; private set
     /** Copiado al disco pero aún ocupando sitio aquí. */
     private var stuck = 0L
+    /** Lo que se va recibiendo y copiando: si no crece, la descarga está parada. */
+    @Volatile var moved = 0L; private set
     private var handle: TorrentHandle? = null
 
     val fraction: Float get() = synchronized(written) { written.cardinality() }.toFloat() / total
@@ -185,8 +187,10 @@ class DirectDownload(
         var drainUntil = 0L
         var lastHead = -2
         var shownAt = 0L
+        var received = 0L
         while (!closed) {
             val st = t.status(TorrentHandle.QUERY_PIECES)
+            st.totalPayloadDownload().let { if (it > received) moved += it - received; received = it }
             val bits = st.pieces()
             val have1 = if (bits.size() > 0) (first..last).filter { bits.getBit(it) && !has(it) } else emptyList()
             maxLocal = maxOf(maxLocal, have1.size * pieceLen + stuck)
@@ -263,6 +267,7 @@ class DirectDownload(
         val len = (b - a).toInt()
         RandomAccessFile(local, "r").use { it.seek(a); it.readFully(buf, 0, len) }
         disk.write(a, buf, len)
+        moved += len
         val bytes = synchronized(written) { written.set(i); written.toByteArray() }
         val tmp = File(haveFile.path + ".tmp")
         tmp.writeBytes(bytes)
