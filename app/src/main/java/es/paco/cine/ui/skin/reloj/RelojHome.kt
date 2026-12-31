@@ -51,14 +51,10 @@ import es.paco.cine.ui.Celeste
 import es.paco.cine.ui.InicioContent
 import es.paco.cine.ui.LiveContent
 import es.paco.cine.ui.PillBg
-import es.paco.cine.ui.Pill
 import es.paco.cine.ui.PosterGrid
 import es.paco.cine.ui.PosterImage
-import es.paco.cine.ui.QrCode
 import es.paco.cine.ui.RadioContent
 import es.paco.cine.ui.Screen
-import es.paco.cine.ui.SettingRow
-import es.paco.cine.ui.TextDim
 import es.paco.cine.ui.TorrentsContent
 import es.paco.cine.ui.bellLines
 import es.paco.cine.ui.formatRuntime
@@ -257,42 +253,4 @@ private fun Barra(vm: AppViewModel, tab: AppViewModel.Tab, sub: AppViewModel.Sub
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-}
-
-/** Ajustes propios de la skin: de dónde salen las fotos y si cambian. */
-@Composable
-fun AjustesReloj(vm: AppViewModel, phoneUrl: String?) {
-    val cfg by vm.config.collectAsState()
-    val state by FotosPortada.state.collectAsState()
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingRow("Fotos de la portada") {
-            listOf("album" to "Álbum", "drive" to "Google Drive", "kittv" to "Fondos de KITTV").forEach { (k, l) ->
-                Pill(l, selected = cfg.clockSource == k, onClick = { vm.update { it.copy(clockSource = k) } })
-            }
-            if (cfg.clockSource != "kittv") Text(state, color = TextDim, fontSize = 14.sp, modifier = Modifier.align(Alignment.CenterVertically))
-        }
-        if (cfg.clockSource == "drive" && phoneUrl != null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            QrCode("$phoneUrl/fotos", 110)
-            Text(
-                (if (cfg.clockDrive.isBlank()) "Escanéalo con el móvil (misma wifi) y pega el enlace de la carpeta de Drive con tus fotos." else "Carpeta conectada. Para cambiarla, escanéalo con el móvil (misma wifi).") + "\nTambién en $phoneUrl/fotos",
-                color = TextDim, fontSize = 14.sp, modifier = Modifier.width(520.dp),
-            )
-        }
-        SettingRow("Reloj") {
-            // Detrás de las montañas o del personaje de la foto, cuando se distinguen bien.
-            Pill("Detrás de la figura", selected = cfg.clockCut, onClick = { vm.update { it.copy(clockCut = true) } })
-            Pill("Siempre delante", selected = !cfg.clockCut, onClick = { vm.update { it.copy(clockCut = false) } })
-        }
-        if (cfg.clockSource != "kittv") {
-            SettingRow("Cambio de foto") {
-                Pill("Aleatorio", selected = !cfg.clockFixed, onClick = { vm.update { it.copy(clockFixed = false) } })
-                // Se queda la que se está viendo.
-                Pill("Fija", selected = cfg.clockFixed, onClick = { vm.update { it.copy(clockFixed = true, clockPhoto = FotosPortada.current) } })
-                Pill("Pasar a otra foto", onClick = { FotosPortada.next() })
-            }
-            if (!cfg.clockFixed) SettingRow("Cambia cada") {
-                listOf(1, 5, 15, 60).forEach { m -> Pill(if (m == 60) "1 hora" else "$m min", selected = cfg.clockMinutes == m, onClick = { vm.update { it.copy(clockMinutes = m) } }) }
-            }
-        }
-    }
 }

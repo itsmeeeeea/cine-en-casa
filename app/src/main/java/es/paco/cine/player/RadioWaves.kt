@@ -33,21 +33,37 @@ import kotlin.math.sin
 /** Opciones del visualizador que se eligen en Ajustes. */
 object WaveLook {
     /** Paletas de 5 colores, de graves a agudos. */
-    val palettes: List<Triple<String, String, IntArray>> = listOf(
-        Triple("arcoiris", "Arcoíris", intArrayOf(0xFF7B4DFF.toInt(), 0xFF2F7BFF.toInt(), 0xFF22E07A.toInt(), 0xFFFF8A1F.toInt(), 0xFFFF3DA8.toInt())),
-        Triple("frios", "Fríos", intArrayOf(0xFF5B3CFF.toInt(), 0xFF2F7BFF.toInt(), 0xFF22D3EE.toInt(), 0xFF22E0B0.toInt(), 0xFFB57BFF.toInt())),
-        Triple("calidos", "Cálidos", intArrayOf(0xFFFF3B3B.toInt(), 0xFFFF8A1F.toInt(), 0xFFFFD23F.toInt(), 0xFFFF3DA8.toInt(), 0xFFC04DFF.toInt())),
-        Triple("kittv", "Rosa", intArrayOf(0xFFFF0DC7.toInt(), 0xFF8A4DFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4D7BFF.toInt(), 0xFFFF9AE0.toInt())),
+    val palettes: List<Triple<String, String, List<Int>>> = listOf(
+        Triple("arcoiris", "Arcoíris", listOf(0xFF7B4DFF.toInt(), 0xFF2F7BFF.toInt(), 0xFF22E07A.toInt(), 0xFFFF8A1F.toInt(), 0xFFFF3DA8.toInt())),
+        Triple("frios", "Fríos", listOf(0xFF5B3CFF.toInt(), 0xFF2F7BFF.toInt(), 0xFF22D3EE.toInt(), 0xFF22E0B0.toInt(), 0xFFB57BFF.toInt())),
+        Triple("calidos", "Cálidos", listOf(0xFFFF3B3B.toInt(), 0xFFFF8A1F.toInt(), 0xFFFFD23F.toInt(), 0xFFFF3DA8.toInt(), 0xFFC04DFF.toInt())),
+        Triple("kittv", "Rosa", listOf(0xFFFF0DC7.toInt(), 0xFF8A4DFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4D7BFF.toInt(), 0xFFFF9AE0.toInt())),
         // Mezclas de cálidos y fríos
-        Triple("fuego", "Hielo y fuego", intArrayOf(0xFF2F7BFF.toInt(), 0xFFFF3B3B.toInt(), 0xFF22D3EE.toInt(), 0xFFFF8A1F.toInt(), 0xFF7B4DFF.toInt())),
-        Triple("atardecer", "Atardecer", intArrayOf(0xFF5B3CFF.toInt(), 0xFFFF8A1F.toInt(), 0xFFFF3DA8.toInt(), 0xFF2F7BFF.toInt(), 0xFFFFD23F.toInt())),
-        Triple("aurora", "Aurora", intArrayOf(0xFF22E07A.toInt(), 0xFFFF3DA8.toInt(), 0xFF22D3EE.toInt(), 0xFFFFD23F.toInt(), 0xFF8A4DFF.toInt())),
-        Triple("tropical", "Tropical", intArrayOf(0xFFFF8A1F.toInt(), 0xFF22D3EE.toInt(), 0xFFFF3DA8.toInt(), 0xFF22E07A.toInt(), 0xFF2F7BFF.toInt())),
+        Triple("fuego", "Hielo y fuego", listOf(0xFF2F7BFF.toInt(), 0xFFFF3B3B.toInt(), 0xFF22D3EE.toInt(), 0xFFFF8A1F.toInt(), 0xFF7B4DFF.toInt())),
+        Triple("atardecer", "Atardecer", listOf(0xFF5B3CFF.toInt(), 0xFFFF8A1F.toInt(), 0xFFFF3DA8.toInt(), 0xFF2F7BFF.toInt(), 0xFFFFD23F.toInt())),
+        Triple("aurora", "Aurora", listOf(0xFF22E07A.toInt(), 0xFFFF3DA8.toInt(), 0xFF22D3EE.toInt(), 0xFFFFD23F.toInt(), 0xFF8A4DFF.toInt())),
+        Triple("tropical", "Tropical", listOf(0xFFFF8A1F.toInt(), 0xFF22D3EE.toInt(), 0xFFFF3DA8.toInt(), 0xFF22E07A.toInt(), 0xFF2F7BFF.toInt())),
     )
+    /** Colores sueltos para elegir el de cada onda. */
+    val tones: List<Pair<String, Int>> = listOf(
+        "Rojo" to 0xFFFF3B3B.toInt(), "Naranja" to 0xFFFF8A1F.toInt(),
+        "Ámbar" to 0xFFFFB020.toInt(), "Amarillo" to 0xFFFFD23F.toInt(), "Lima" to 0xFFB6E829.toInt(),
+        "Verde" to 0xFF22E07A.toInt(), "Menta" to 0xFF22E0B0.toInt(), "Turquesa" to 0xFF22D3EE.toInt(),
+        "Celeste" to 0xFF4FC3F7.toInt(), "Azul" to 0xFF2F7BFF.toInt(), "Añil" to 0xFF4D7BFF.toInt(),
+        "Índigo" to 0xFF5B3CFF.toInt(), "Violeta" to 0xFF7B4DFF.toInt(), "Púrpura" to 0xFF8A4DFF.toInt(), "Morado" to 0xFFC04DFF.toInt(),
+        "Magenta" to 0xFFFF0DC7.toInt(), "Rosa" to 0xFFFF3DA8.toInt(), "Frambuesa" to 0xFFFF5C8A.toInt(),
+        "Blanco" to 0xFFF2F2F2.toInt(), "Crema" to 0xFFFFE3B0.toInt(), "Melocotón" to 0xFFFFB899.toInt(),
+        "Rosa claro" to 0xFFFF9AE0.toInt(), "Lavanda" to 0xFFB57BFF.toInt(), "Azul hielo" to 0xFFA8DBFF.toInt(),
+    )
+    const val PROPIA = "propia"
     val motions = listOf("suave" to "Suave", "normal" to "Normal", "viva" to "Viva")
     val softs = listOf("poco" to "Limpio", "medio" to "Medio", "mucho" to "Mucho")
 
-    fun palette(key: String): IntArray = (palettes.firstOrNull { it.first == key } ?: palettes[0]).third
+    /** Los 5 colores que tocan: los de la paleta o los elegidos uno a uno. */
+    fun colors(cfg: ServerConfig): List<Int> {
+        val base = (palettes.firstOrNull { it.first == cfg.vizPalette } ?: palettes[0]).third
+        return if (cfg.vizPalette == PROPIA) List(5) { cfg.vizColors.getOrElse(it) { _ -> base[it] } } else base
+    }
     /** Tiempo de subida y de bajada (s) de cada onda. */
     fun times(key: String): Pair<Float, Float> = when (key) {
         "suave" -> 0.09f to 0.45f
@@ -150,7 +166,7 @@ fun RadioWaves(bands: () -> FloatArray?, cfg: ServerConfig, modifier: Modifier =
         val cy = bh / 2f
         val half = bw / 2f - margin
         val maxH = bh / 2f - margin
-        val pal = WaveLook.palette(c.vizPalette)
+        val pal = WaveLook.colors(c)
         val steps = 80
         var tot = 0f
         for (k in 0 until n) {

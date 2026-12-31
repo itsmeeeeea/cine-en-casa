@@ -127,8 +127,10 @@ data class ServerConfig(
     val screensaverMin: Int = 5,
     // Visualizador de ondas de la Radio
     val vizWaves: Int = 5,
-    /** Paleta de colores: "arcoiris", "frios", "calidos", "kittv". */
+    /** Paleta de colores: "arcoiris", "frios", "calidos", "kittv"… o "propia". */
     val vizPalette: String = "arcoiris",
+    /** Color de cada onda (de graves a agudos) cuando la paleta es "propia". */
+    val vizColors: List<Int> = emptyList(),
     /** Respuesta al sonido: "suave", "normal", "viva". */
     val vizMotion: String = "normal",
     /** Desenfoque: "poco", "medio", "mucho". */
