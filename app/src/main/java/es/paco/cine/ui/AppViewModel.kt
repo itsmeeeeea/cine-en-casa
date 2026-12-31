@@ -136,7 +136,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun navigate(s: Screen) { _stack.value = _stack.value + s }
+    /** Sitio del mando en Ajustes, para volver a él desde las pantallas que abre. */
+    val ajustes = EstadoAjustes()
+    /** Lo que la pantalla hace con Atrás antes de cerrarse; true si ya lo ha gastado. */
+    var onBack: (() -> Boolean)? = null
+
     fun back(): Boolean {
+        if (onBack?.invoke() == true) return true
         if (_stack.value.size <= 1) return false
         _stack.value = _stack.value.dropLast(1)
         return true
