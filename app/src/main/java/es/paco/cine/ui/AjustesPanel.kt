@@ -168,7 +168,7 @@ fun AjustesPanel(estado: EstadoAjustes, apartados: List<Apartado>, acento: Color
     }
 
     Box(
-        Modifier.fillMaxSize().background(Color(0x99000000)).focusRequester(root)
+        Modifier.fillMaxSize().background(Color(0x80000000)).focusRequester(root)
             .onKeyEvent { e ->
                 val down = e.type == KeyEventType.KeyDown
                 when (e.key) {
@@ -253,11 +253,12 @@ private fun Fila(r: Ajuste, foco: Boolean, acento: Color, modifier: Modifier) {
             Text(r.title, color = if (r.activo) Color.White else Tenue, fontSize = 18.sp, maxLines = 1)
             if (r.detail.isNotBlank()) Text(r.detail, color = Tenue, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        r.muestra?.invoke()
-        if (r.value.isNotBlank()) Text(
-            r.value, color = if (foco) acento else Tenue, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        if (r.muestra != null || r.value.isNotBlank()) Row(
+            Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+        ) {
+            r.muestra?.invoke()
+            Text(r.value, color = if (foco) acento else Tenue, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (r.activo) Text("›", color = if (foco) Color.White else Color(0x66FFFFFF), fontSize = 20.sp)
     }
 }
