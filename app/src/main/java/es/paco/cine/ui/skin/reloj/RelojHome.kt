@@ -26,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -34,7 +33,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -151,7 +149,6 @@ fun RelojHome(vm: AppViewModel, listState: LazyListState) {
 private fun PortadaReloj(vm: AppViewModel, listState: LazyListState) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val focus = LocalFocusManager.current
     val fondo by FotosPortada.fondo.collectAsState()
     val extras by vm.extras.collectAsState()
     val lib by vm.library.collectAsState()
@@ -198,7 +195,7 @@ private fun PortadaReloj(vm: AppViewModel, listState: LazyListState) {
                         ) { playEpisode(ctx, vm, s, e, resume = true) }
                     }
                 },
-                tiles = fichas { key -> if (key == "mas") ({ focus.moveFocus(FocusDirection.Down); Unit }) else ({ abrir(vm, key) }) },
+                tiles = fichas { key -> { abrir(vm, key) } },
                 accent = Celeste,
                 logo = { Image(painterResource(R.drawable.kittv_logo), "KITTV", Modifier.height(24.dp)) },
                 focusOf = { key ->
@@ -234,7 +231,7 @@ private fun Barra(vm: AppViewModel, tab: AppViewModel.Tab, sub: AppViewModel.Sub
     val pill = RoundedCornerShape(50)
     Row(Modifier.fillMaxWidth().padding(start = 56.dp, end = 56.dp, top = 28.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.clip(pill).background(PillBg).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val items = listOf(Ficha("inicio", "Portada", Iconos.home, emptyList(), {})) + fichas { {} }.filter { it.key != "mas" } + Ficha("ajustes", "Ajustes", Iconos.settings, emptyList(), {})
+            val items = listOf(Ficha("inicio", "Portada", Iconos.home, emptyList(), {})) + fichas { {} } + Ficha("ajustes", "Ajustes", Iconos.settings, emptyList(), {})
             items.forEach { t ->
                 val on = t.key == here
                 Foco({ abrir(vm, t.key) }, Celeste, pill, if (on) Modifier.focusRequester(first) else Modifier) { f ->

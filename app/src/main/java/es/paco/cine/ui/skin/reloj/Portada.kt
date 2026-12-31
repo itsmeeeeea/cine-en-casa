@@ -88,7 +88,7 @@ class Fondo(
 )
 
 /** Un icono de la fila de abajo. [colors] vacío = cristal. */
-class Ficha(val key: String, val label: String, val icon: ImageVector, val colors: List<Color>, val onClick: () -> Unit)
+class Ficha(val key: String, val label: String, val icon: ImageVector, val colors: List<Color>, val onClick: () -> Unit, val ink: Color = Color.White)
 
 /** Botón redondo de arriba. Sin [onClick] no se puede elegir. */
 class Boton(val key: String, val icon: ImageVector, val badge: Int = 0, val onClick: (() -> Unit)? = null)
@@ -230,7 +230,7 @@ fun Portada(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp).background(Cristal, shape).border(1.dp, Filo, shape).padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            tiles.forEach { t -> FichaIcono(t, 98.dp, 80.dp, accent, focusOf(t.key)) { onFocused(t.key) } }
+            tiles.forEach { t -> FichaIcono(t, 108.dp, 80.dp, accent, focusOf(t.key)) { onFocused(t.key) } }
         }
     }
 }
@@ -245,8 +245,8 @@ private fun FichaIcono(t: Ficha, w: Dp, h: Dp, accent: Color, modifier: Modifier
             ),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Icono(t.icon, 30.dp)
-            Text(t.label, color = Color.White, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
+            Icono(t.icon, 30.dp, tint = t.ink)
+            Text(t.label, color = t.ink, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
         }
     }
 }
@@ -254,15 +254,18 @@ private fun FichaIcono(t: Ficha, w: Dp, h: Dp, accent: Color, modifier: Modifier
 /** Los apartados de KITTV en la fila de abajo. */
 fun fichas(open: (String) -> () -> Unit): List<Ficha> {
     fun c(a: Long, b: Long) = listOf(Color(a), Color(b))
+    // Siete colores bien separados en tono y claridad. Al cambiar uno, compararlo con todos los demás.
     return listOf(
-        Ficha("series", "Series", Iconos.series, c(0xFF7A5CFF, 0xFF4B2BD6), open("series")),
-        Ficha("peliculas", "Películas", Iconos.movies, c(0xFFF2434F, 0xFFB3122B), open("peliculas")),
-        Ficha("directo", "Directo", Iconos.tv, c(0xFF2D8CFF, 0xFF0A50D8), open("directo")),
-        Ficha("radio", "Radio", Iconos.radio, c(0xFFFF4FA3, 0xFFC2187A), open("radio")),
-        Ficha("camaras", "Cámaras", Iconos.cameras, c(0xFF1FB6B0, 0xFF0B7480), open("camaras")),
-        Ficha("album", "Álbum", Iconos.album, c(0xFFFFA63D, 0xFFE2621B), open("album")),
-        Ficha("torrents", "Torrents", Iconos.torrents, c(0xFF39B868, 0xFF157A45), open("torrents")),
+        Ficha("series", "Series", Iconos.series, c(0xFF2C66F2, 0xFF1546CC), open("series")),
+        Ficha("peliculas", "Películas", Iconos.movies, c(0xFFEB2B3A, 0xFFC01220), open("peliculas")),
+        Ficha("directo", "Directo", Iconos.tv, c(0xFF27B257, 0xFF14893C), open("directo")),
+        Ficha("radio", "Radio", Iconos.radio, c(0xFFC23CE0, 0xFF981BBD), open("radio")),
+        Ficha("camaras", "Cámaras", Iconos.cameras, c(0xFF2AD0E4, 0xFF0FB2CB), open("camaras"), TINTA),
+        Ficha("album", "Álbum", Iconos.album, c(0xFFFFC737, 0xFFFFA914), open("album"), TINTA),
+        Ficha("torrents", "Torrents", Iconos.torrents, c(0xFFF6F8FA, 0xFFD9DFE6), open("torrents"), TINTA),
         Ficha("buscar", "Buscar", Iconos.search, emptyList(), open("buscar")),
-        Ficha("mas", "Más", Iconos.more, emptyList(), open("mas")),
     )
 }
+
+/** Letra e icono sobre los colores claros. */
+private val TINTA = Color(0xFF14181F)
