@@ -50,7 +50,7 @@ private fun Puntos(cols: List<Int>) = Row(horizontalArrangement = Arrangement.sp
 private fun ConQr(url: String?, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
         if (url != null) QrCode(url, 110)
-        Text(if (url != null) text else "Conecta el Fire Stick a la wifi para usarlo desde el móvil.", color = TextDim, fontSize = 15.sp, modifier = Modifier.width(440.dp))
+        Text(if (url != null) text else "Conecta el Fire Stick a la wifi para usarlo desde el móvil.", color = TextDim, fontSize = 15.sp, modifier = Modifier.width(370.dp))
     }
 }
 

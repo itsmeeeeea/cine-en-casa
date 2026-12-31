@@ -203,7 +203,7 @@ fun AjustesPanel(estado: EstadoAjustes, apartados: List<Apartado>, acento: Color
                 Box(Modifier.weight(1f))
                 Text(pie, color = Color(0xFF8A8A92), fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp))
             }
-            Column(Modifier.padding(start = 56.dp).width(620.dp).fillMaxHeight()) {
+            Column(Modifier.padding(start = 56.dp).width(536.dp).fillMaxHeight()) {
                 Text(sec.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, top = 5.dp, bottom = 20.dp))
                 if (sec.top != null) Box(Modifier.padding(start = 16.dp, bottom = 14.dp)) { sec.top.invoke() }
                 androidx.compose.runtime.key(sec.key) {
@@ -220,7 +220,7 @@ fun AjustesPanel(estado: EstadoAjustes, apartados: List<Apartado>, acento: Color
         }
         if (zona == EstadoAjustes.Zona.Opciones) {
             Column(
-                Modifier.align(Alignment.CenterEnd).width(390.dp).fillMaxHeight().background(Color(0xF5141418)).padding(start = 28.dp, end = 28.dp, top = 44.dp),
+                Modifier.align(Alignment.CenterEnd).width(390.dp).fillMaxHeight().background(Color(0xFF141418)).padding(start = 28.dp, end = 28.dp, top = 44.dp),
             ) {
                 Text(fila!!.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 14.dp, bottom = 18.dp))
                 if (rejilla) Colores(fila.options, opcion)
