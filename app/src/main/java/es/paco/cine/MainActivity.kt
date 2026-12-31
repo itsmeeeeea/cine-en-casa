@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
             // Si las cámaras se cerraron antes de tiempo es que se pulsó un botón: fuera salvapantallas.
             if (camsDuration == 0L || elapsed < camsDuration - 3000) saverOn = false
             camsLaunchedAt = 0
-        }
+        } else saverOn = false // Se vuelve de una película (o de otra app): nunca con el salvapantallas puesto.
         lastInput = System.currentTimeMillis()
     }
 
@@ -92,12 +92,13 @@ class MainActivity : ComponentActivity() {
                 }
                 // Botón de la luna (skin Reloj gigante): salvapantallas ya.
                 LaunchedEffect(Unit) { vm.saverNow.collect { saverOn = true } }
-                // Salvapantallas: tras X minutos sin tocar el mando.
+                // Salvapantallas: tras X minutos sin tocar el mando. Solo cuenta con esta pantalla delante: mientras
+                // se ve una película las pulsaciones van al reproductor y aquí parecería que no hay nadie.
                 LaunchedEffect(cfg.screensaver, cfg.screensaverMin) {
                     while (true) {
                         delay(10_000)
                         val idle = System.currentTimeMillis() - lastInput
-                        if (!saverOn && cfg.screensaver != "no" && idle > cfg.screensaverMin * 60_000L &&
+                        if (lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED && !saverOn && cfg.screensaver != "no" && idle > cfg.screensaverMin * 60_000L &&
                             stack.last() !is Screen.PhotoView && !isFinishing
                         ) saverOn = true
                     }
