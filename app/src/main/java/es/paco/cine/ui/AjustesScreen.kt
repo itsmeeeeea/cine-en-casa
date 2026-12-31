@@ -172,7 +172,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val idiomas = listOf("es" to "Español (España)", "en" to "Inglés", "de" to "Alemán", "fr" to "Francés")
     val avisos = Apartado("avisos", if (cfg.icalUrl.isBlank()) "Subtítulos y canales" else "Subtítulos y avisos", buildList {
         add(Ajuste(
-            "Subtítulos", idiomas.filter { it.first in cfg.subLangs }.joinToString(", ") { it.second.substringBefore(" (") }.ifEmpty { "Ninguno" }, multi = true,
+            "Subtítulos", idiomas.filter { it.first in cfg.subLangs }.joinToString(", ") { it.second.substringBefore(" (") }.ifEmpty { "Ninguno" }, "Idiomas para buscarlos. Los vídeos empiezan sin subtítulos", multi = true,
             options = idiomas.map { (k, l) -> Opcion(l, k in cfg.subLangs) { set { c -> c.copy(subLangs = if (k in c.subLangs) c.subLangs - k else c.subLangs + k) } } },
         ))
         if (cfg.hiddenChannels.isNotEmpty()) add(Ajuste(
