@@ -82,7 +82,7 @@ fun FondoReloj(vm: AppViewModel) {
     val fondo by FotosPortada.fondo.collectAsState()
     val album = if (cfg.clockSource == "album") lib.photos.size else 0
     val back = if (cfg.clockSource == "kittv") cfg.background else ""
-    LaunchedEffect(cfg.clockSource, cfg.clockDrive, cfg.clockFixed, cfg.clockMinutes, album, back) {
+    LaunchedEffect(cfg.clockSource, cfg.clockDrive, cfg.clockFixed, cfg.clockMinutes, cfg.clockCut, album, back) {
         // Solo con KITTV delante: no gastar mientras se ve una película.
         life.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) { FotosPortada.run(ctx.applicationContext, vm); delay(200) }
@@ -277,6 +277,11 @@ fun AjustesReloj(vm: AppViewModel, phoneUrl: String?) {
                 (if (cfg.clockDrive.isBlank()) "Escanéalo con el móvil (misma wifi) y pega el enlace de la carpeta de Drive con tus fotos." else "Carpeta conectada. Para cambiarla, escanéalo con el móvil (misma wifi).") + "\nTambién en $phoneUrl/fotos",
                 color = TextDim, fontSize = 14.sp, modifier = Modifier.width(520.dp),
             )
+        }
+        SettingRow("Reloj") {
+            // Detrás de las montañas o del personaje de la foto, cuando se distinguen bien.
+            Pill("Detrás de la figura", selected = cfg.clockCut, onClick = { vm.update { it.copy(clockCut = true) } })
+            Pill("Siempre delante", selected = !cfg.clockCut, onClick = { vm.update { it.copy(clockCut = false) } })
         }
         if (cfg.clockSource != "kittv") {
             SettingRow("Cambio de foto") {

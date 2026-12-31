@@ -55,6 +55,9 @@ object FotosPortada {
         return name to (list + inside).filter { !it.folder && !it.doc && photo.matches(it.name) }.map { "drive:" + it.id }.distinct()
     }
 
+    /** Con qué opción de recorte se preparó la foto que se ve. */
+    private var cutNow = true
+
     /** Mantiene la foto mientras la skin está puesta. Se relanza al cambiar el origen o el modo. */
     suspend fun run(ctx: Context, vm: AppViewModel) {
         val cfg = vm.config.value
@@ -76,7 +79,7 @@ object FotosPortada {
         if (list.isEmpty()) {
             // Un corte de red no quita la foto que ya se ve.
             val origin = if (cfg.clockSource == "drive") "drive:" else "disco:"
-            if (fondo.value == null || !current.startsWith(origin)) show(ctx, "kittv:" + Look.backgroundKey, any = true)
+            if (fondo.value == null || !current.startsWith(origin)) show(ctx, "kittv:" + Look.backgroundKey, any = true, cut = cfg.clockCut)
             // Quizá no había red todavía: volver a mirar al rato.
             withTimeoutOrNull(60_000) { skip.receive() }
             return
@@ -92,17 +95,17 @@ object FotosPortada {
         val since = System.currentTimeMillis()
         // De vez en cuando se vuelve a mirar la carpeta de Drive, por si hay fotos nuevas.
         while (cfg.clockSource != "drive" || System.currentTimeMillis() - since < 30 * 60_000L) {
-            var ok = want == current && fondo.value != null
+            var ok = want == current && fondo.value != null && cutNow == cfg.clockCut
             var tries = 0
             // Las que no se pueden abrir, y las verticales si van cambiando solas, se saltan.
             while (!ok && tries < TRIES) {
-                ok = show(ctx, want, any = fixed || list.size < 4 || tries == TRIES - 1)
+                ok = show(ctx, want, any = fixed || list.size < 4 || tries == TRIES - 1, cut = cfg.clockCut)
                 if (!ok) want = other(list, want, fixed)
                 tries++
             }
             if (!ok) {
                 state.value = "No se pueden abrir las fotos"
-                if (fondo.value == null) show(ctx, "kittv:" + Look.backgroundKey, any = true)
+                if (fondo.value == null) show(ctx, "kittv:" + Look.backgroundKey, any = true, cut = cfg.clockCut)
             } else {
                 if (cfg.clockSource == "kittv") { if (vm.config.value.background != want.substringAfter(':')) vm.update { it.copy(background = want.substringAfter(':')) } }
                 else if (fixed && vm.config.value.clockPhoto != want) vm.update { it.copy(clockPhoto = want) }
@@ -116,12 +119,12 @@ object FotosPortada {
         if (inOrder) list[(list.indexOf(now) + 1) % list.size] else list.filter { it != now }.ifEmpty { list }.random()
 
     /** Carga, prepara y enseña una foto. False si no se puede, o si es vertical y no vale cualquiera ([any]). */
-    private suspend fun show(ctx: Context, key: String, any: Boolean): Boolean = withContext(Dispatchers.Default) {
+    private suspend fun show(ctx: Context, key: String, any: Boolean, cut: Boolean): Boolean = withContext(Dispatchers.Default) {
         try {
             val src = load(ctx, key) ?: return@withContext false
             if (!any && src.height > src.width) return@withContext false
-            fondo.value = prepare(src)
-            current = key
+            fondo.value = prepare(ctx, src, cut)
+            current = key; cutNow = cut
             true
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { false }
     }
@@ -145,7 +148,7 @@ object FotosPortada {
         return ((r as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
     }
 
-    private fun prepare(src: Bitmap): Fondo {
+    private fun prepare(ctx: Context, src: Bitmap, cut: Boolean): Fondo {
         // Al ancho de la tele; de las altas, como mucho 4:3 (algo más de la parte de arriba).
         val k = maxOf(W / src.width.toFloat(), H / src.height.toFloat())
         val cw = (W / k).toInt().coerceAtMost(src.width)
@@ -156,7 +159,10 @@ object FotosPortada {
         val sh = SMALL * fh / W
         val half = Bitmap.createScaledBitmap(big, SMALL * 2, sh * 2, true)
         val small = Bitmap.createScaledBitmap(half, SMALL, sh, true)
-        val p = preparar(pixels(small, 0, 0, SMALL, sh), SMALL, sh, W, fh, H) { x, y, w, h -> pixels(big, x, y, w, h) }
+        val p = preparar(pixels(small, 0, 0, SMALL, sh), SMALL, sh, W, fh, H, cut, {
+            // Si el modelo falla o no cabe en memoria, el reloj va por delante y ya está.
+            try { Figura.find(ctx.assets.open("u2netp.onnx").use { it.readBytes() }, pixels(small, 0, 0, SMALL, sh), SMALL, sh) } catch (e: Throwable) { null }
+        }) { x, y, w, h -> pixels(big, x, y, w, h) }
         val photo = if (fh == H) big else Bitmap.createBitmap(big, 0, p.cropY, W, H)
         val bw = 160; val bh = 90
         val tiny = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(photo, bw * 3, bh * 3, true), bw, bh, true)
