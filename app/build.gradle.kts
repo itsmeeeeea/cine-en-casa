@@ -80,6 +80,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // Calendario: eventos que se repiten
     implementation("org.dmfs:lib-recur:0.12.2")
+    // Skin del reloj: encontrar la figura de la foto
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     // Torrents (libtorrent); solo la versión del Fire Stick (ARM de 32 bits)
     implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
     implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")

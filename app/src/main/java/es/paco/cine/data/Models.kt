@@ -119,6 +119,8 @@ data class ServerConfig(
     /** La foto fija. */
     val clockPhoto: String = "",
     val clockMinutes: Int = 5,
+    /** Meter el reloj detrás del paisaje o de la figura de la foto. */
+    val clockCut: Boolean = true,
     val accent: String = "amarillo",
     // Salvapantallas: "fotos", "camaras" o "ambas"; "no" lo desactiva
     val screensaver: String = "fotos",

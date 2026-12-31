@@ -78,7 +78,7 @@ fun FondoReloj(vm: AppViewModel) {
     val fondo by FotosPortada.fondo.collectAsState()
     val album = if (cfg.clockSource == "album") lib.photos.size else 0
     val back = if (cfg.clockSource == "kittv") cfg.background else ""
-    LaunchedEffect(cfg.clockSource, cfg.clockDrive, cfg.clockFixed, cfg.clockMinutes, album, back) {
+    LaunchedEffect(cfg.clockSource, cfg.clockDrive, cfg.clockFixed, cfg.clockMinutes, cfg.clockCut, album, back) {
         // Solo con KITTV delante: no gastar mientras se ve una película.
         life.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) { FotosPortada.run(ctx.applicationContext, vm); delay(200) }

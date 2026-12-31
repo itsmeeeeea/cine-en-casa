@@ -54,10 +54,13 @@ class Cielo private constructor(
         /** [px]: la foto reducida a [w]×[h] (unos 480×270). Null si no se distingue un cielo. */
         fun find(px: IntArray, w: Int, h: Int): Cielo? {
             val border = border(px, w, h) ?: return null
-            val mask = FloatArray(w * h) { if (it / w >= border[it % w]) 1f else 0f }
+            return of(FloatArray(w * h) { if (it / w >= border[it % w]) 1f else 0f }, px, w, h, max(3, w / 80))
+        }
+
+        /** Con lo que hay delante ya marcado en [mask] (0 = fondo, 1 = delante), afina el borde. */
+        fun of(mask: FloatArray, px: IntArray, w: Int, h: Int, r: Int): Cielo {
             // Filtro guiado: el borde se pega a los contornos reales de la foto.
             val g = FloatArray(w * h) { luma(px[it]) }
-            val r = max(3, w / 80)
             val mg = box(g, w, h, r)
             val mp = box(mask, w, h, r)
             val cgp = box(FloatArray(w * h) { g[it] * mask[it] }, w, h, r)
@@ -212,6 +215,45 @@ class Cielo private constructor(
             }
             return best?.takeIf { it.behind } ?: normal
         }
+
+        /**
+         * Lo mismo cuando lo de delante es una figura: puede tapar cualquier parte del reloj, pero cada cifra
+         * tiene que seguir leyéndose. Null si no la toca, la tapa demasiado o el recorte no es claro.
+         */
+        fun placeFigure(c: Cielo, view: Float): Sitio? {
+            val free = 1f - view
+            var best: Sitio? = null
+            var score = Float.MAX_VALUE
+            for (ic in 0..(if (free > 0.02f) 5 else 0)) for (ih in 0..4) {
+                val crop = if (free > 0.02f) free * ic / 5 else 0f
+                val height = Medidas.ALTO * (1f - ih * 0.05f)
+                var top = Medidas.MIN
+                while (top + height <= Medidas.PIE) {
+                    val digit = FloatArray(4)
+                    var doubt = 0
+                    for (iy in 0 until 20) for (ix in 0 until 40) {
+                        val v = c.at(Medidas.IZQ + (Medidas.DER - Medidas.IZQ) * (ix + 0.5f) / 40, crop + (top + height * (iy + 0.5f) / 20) * view)
+                        digit[ix / 10] += v / 200
+                        if (v > 0.25f && v < 0.75f) doubt++
+                    }
+                    val all = digit.sum() / 4
+                    // La figura tiene que seguir por debajo del reloj; si flota (el sol, una nube), no está delante.
+                    var over = 0; var stands = 0
+                    for (ix in 0 until 40) {
+                        val x = Medidas.IZQ + (Medidas.DER - Medidas.IZQ) * (ix + 0.5f) / 40
+                        if ((0 until 20).count { c.at(x, crop + (top + height * (it + 0.5f) / 20) * view) > 0.5f } < 2) continue
+                        over++
+                        if (c.at(x, crop + (top + height * 1.06f) * view) > 0.5f) stands++
+                    }
+                    if (all > 0.03f && digit.max() < 0.5f && doubt < 80 && over > 0 && stands >= over * 0.7f) {
+                        val d = abs(all - 0.2f) + ih * 0.05f + abs(top - Medidas.NORMAL) * 0.4f
+                        if (d < score) { score = d; best = Sitio(top, height, crop, true) }
+                    }
+                    top += 0.008f
+                }
+            }
+            return best
+        }
     }
 }
 
@@ -223,12 +265,19 @@ class Preparado(val cropY: Int, val top: Float, val height: Float, val shade: Fl
 
 /**
  * Prepara una foto de [bw]×[bh] para una pantalla de [bw]×[vh] (vh ≤ bh). [small] es la misma foto reducida a
- * [w]×[h]; [read] da los píxeles de un rectángulo (x, y, ancho, alto) de la grande.
+ * [w]×[h]; [read] da los píxeles de un rectángulo (x, y, ancho, alto) de la grande. Con [cut] el reloj se mete detrás
+ * del paisaje o, si no puede, de la figura que encuentre [figure] (ver [Figura]); sin él, va siempre por delante.
  */
-fun preparar(small: IntArray, w: Int, h: Int, bw: Int, bh: Int, vh: Int, read: (Int, Int, Int, Int) -> IntArray): Preparado {
-    val sky = Cielo.find(small, w, h)
+fun preparar(small: IntArray, w: Int, h: Int, bw: Int, bh: Int, vh: Int, cut: Boolean, figure: () -> FloatArray?, read: (Int, Int, Int, Int) -> IntArray): Preparado {
+    var sky = if (cut) Cielo.find(small, w, h) else null
     val view = vh.toFloat() / bh
-    val p = Cielo.place(sky, view)
+    var p = Cielo.place(sky, view)
+    var whole = false
+    if (cut && !p.behind) figure()?.let { m ->
+        val c = Cielo.of(m, small, w, h, max(2, w / 160))
+        Cielo.placeFigure(c, view)?.let { p = it; sky = c; whole = true }
+    }
+    val front = sky
     val cropY = (p.crop * bh).toInt().coerceIn(0, bh - vh)
     // Claridad de la foto detrás del reloj: si es muy clara, se oscurece un poco.
     var sum = 0.0; var n = 0
@@ -238,13 +287,13 @@ fun preparar(small: IntArray, w: Int, h: Int, bw: Int, bh: Int, vh: Int, read: (
         sum += ((c shr 16 and 255) * 0.299 + (c shr 8 and 255) * 0.587 + (c and 255) * 0.114) / 255; n++
     }
     val shade = ((sum / max(1, n) - 0.58) * 0.7).coerceIn(0.0, 0.24).toFloat()
-    if (!p.behind || sky == null) return Preparado(cropY, p.top, p.height, shade, null, 0, 0, 0)
+    if (!p.behind || front == null) return Preparado(cropY, p.top, p.height, shade, null, 0, 0, 0)
     val x0 = (Medidas.IZQ * bw).toInt()
     val fw = (Medidas.DER * bw).toInt() - x0
-    val y0 = ((p.top + p.height * 0.45f) * vh).toInt()
+    val y0 = ((p.top + if (whole) -0.02f else p.height * 0.45f) * vh).toInt()
     val fh = ((p.top + p.height + 0.02f) * vh).toInt() - y0
     val px = read(x0, cropY + y0, fw, fh)
-    sky.cut(px, x0, cropY + y0, fw, fh, bw, bh)
+    front.cut(px, x0, cropY + y0, fw, fh, bw, bh)
     return Preparado(cropY, p.top, p.height, shade, px, y0, fw, fh)
 }
 

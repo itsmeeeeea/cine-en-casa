@@ -97,6 +97,8 @@ fun SettingsScreen(vm: AppViewModel) {
 
     val portada = Apartado("portada", "Portada", buildList {
         add(una("Fotos", cfg.clockSource, listOf("album" to "Álbum", "drive" to "Google Drive", "kittv" to "Fondos de KITTV"), if (cfg.clockSource != "kittv") fotos else "") { c, k -> c.copy(clockSource = k) })
+        // Detrás de las montañas o del personaje de la foto, cuando se distinguen bien.
+        add(una("Reloj", cfg.clockCut, listOf(true to "Detrás de la figura", false to "Siempre delante")) { c, k -> c.copy(clockCut = k) })
         if (cfg.clockSource != "kittv") {
             add(elegir("Cambio de foto", listOf(
                 Opcion("Aleatorio", !cfg.clockFixed) { set { it.copy(clockFixed = false) } },
