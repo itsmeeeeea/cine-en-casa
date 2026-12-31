@@ -98,7 +98,9 @@ class Layout(val hash: String, val name: String, val pieceLen: Long, val pieces:
 }
 
 /** Estado en vivo de una descarga, para pintarlo en la tele. */
-data class TorrentLive(val text: String, val fraction: Float = 0f, val error: Boolean = false)
+data class TorrentLive(val text: String, val fraction: Float = 0f, val error: Boolean = false,
+    /** Ha dejado paso a las demás porque nadie la comparte ahora. */
+    val skipped: Boolean = false)
 
 /**
  * Torrents en KITTV: lista los vídeos de cada torrent, los reproduce mientras se descargan
@@ -130,6 +132,9 @@ class TorrentManager(
         private const val RESERVE = 400L * 1024 * 1024
         private const val KEEP_MS = 10 * 60_000L
         private const val RETRY_MS = 10 * 60_000L
+        /** Si en este tiempo no llega casi nada, se pasa a la siguiente descarga. */
+        @Volatile var stallMs = 2 * 60_000L
+        private const val STALL_BYTES = 1_000_000L
 
         /** El gestor en uso (para que el reproductor encuentre la dirección local). */
         @Volatile var current: TorrentManager? = null
@@ -163,6 +168,12 @@ class TorrentManager(
     @Volatile private var playing: String? = null
     private val lastPlayed = ConcurrentHashMap<String, Long>()
     private val retryAt = ConcurrentHashMap<String, Long>()
+    /** Descargas que se pararon (sin usuarios o con error) y cuándo: van detrás de las demás. */
+    private val stalledAt = ConcurrentHashMap<String, Long>()
+    /** Vigila la descarga en marcha: cuál es, cuánto llevaba recibido y desde cuándo. */
+    private var watchKey: String? = null
+    private var watchBytes = 0L
+    private var watchSince = 0L
     private val fetching = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var uploading: String? = null
     /** Último error al abrir un vídeo, para el reproductor. */
@@ -463,6 +474,7 @@ class TorrentManager(
     fun cancel(key: String) {
         val job = _state.value.jobs.firstOrNull { it.key == key }
         edit { s -> s.copy(jobs = s.jobs.filter { it.key != key }) }
+        stalledAt.remove(key)
         show(key, null)
         timer.execute { if (job?.direct == true) dropDirect(job) else dropData(key) }
     }
@@ -478,15 +490,17 @@ class TorrentManager(
 
     fun setPaused(key: String, paused: Boolean) {
         retryAt.remove(key)
+        stalledAt.remove(key)
         show(key, TorrentLive(if (paused) "En pausa" else "En espera", _live.value[key]?.fraction ?: 0f))
         edit { s -> s.copy(jobs = s.jobs.map { if (it.key == key) it.copy(paused = paused) else it }) }
     }
 
     /** Pasa una descarga al primer puesto. */
-    fun moveFirst(key: String) = edit { s -> s.copy(jobs = s.jobs.sortedBy { if (it.key == key) 0 else 1 }) }
+    fun moveFirst(key: String) { stalledAt.remove(key); first(key) }
+    private fun first(key: String) = edit { s -> s.copy(jobs = s.jobs.sortedBy { if (it.key == key) 0 else 1 }) }
 
     /** Vuelve a intentar ya una descarga o un guardado que ha fallado. */
-    fun retry(key: String) { retryAt.remove(key); show(key, null) }
+    fun retry(key: String) { retryAt.remove(key); stalledAt.remove(key); show(key, null) }
 
     /** El archivo guardado ya no está en el disco. */
     fun forgetSaved(key: String) = edit { it.copy(saved = it.saved - key) }
@@ -584,6 +598,7 @@ class TorrentManager(
         val d = DirectDownload(directSession(), p, l, video, File(directDir(item.id), System.nanoTime().toString()), haveFile(job), disk, free)
         direct = d
         directKey = job.key
+        watchKey = null
         d.start()
         d
     }
@@ -609,6 +624,7 @@ class TorrentManager(
         d.error?.let { why ->
             closeDirect()
             retryAt[job.key] = System.currentTimeMillis() + 60_000
+            stalledAt[job.key] = System.currentTimeMillis()
             show(job.key, TorrentLive("Descarga parada: $why", d.fraction, error = true))
             return
         }
@@ -617,7 +633,22 @@ class TorrentManager(
             d.subs.forEach { (f, path) -> runCatching { f.copyTo(File(subsDir(job), path), overwrite = true) } }
             edit { s -> s.copy(jobs = s.jobs.map { if (it.key == job.key) it.copy(done = true) else it }) }
             show(job.key, TorrentLive("Descargado", 1f))
-        } else show(job.key, TorrentLive(d.text, d.fraction))
+        } else {
+            show(job.key, TorrentLive(d.text, d.fraction))
+            if (!watching) checkStall(job, d.moved, d.fraction)
+        }
+    }
+
+    /** Si la descarga [job] lleva un rato sin recibir casi nada y hay otras esperando, les deja el sitio. */
+    private fun checkStall(job: TorrentJob, bytes: Long, fraction: Float) {
+        val now = System.currentTimeMillis()
+        if (watchKey != job.key || bytes < watchBytes) { watchKey = job.key; watchBytes = bytes; watchSince = now; return }
+        if (bytes - watchBytes >= STALL_BYTES) { watchBytes = bytes; watchSince = now; stalledAt.remove(job.key); return }
+        if (now - watchSince < stallMs) return
+        watchKey = null
+        if (_state.value.jobs.none { it.key != job.key && !it.done && !it.paused && (retryAt[it.key] ?: 0) < now }) return
+        stalledAt[job.key] = now
+        show(job.key, TorrentLive("", fraction, skipped = true))
     }
 
     /** Da su nombre definitivo a una descarga directa completa. */
@@ -731,12 +762,15 @@ class TorrentManager(
         val current = when {
             watching != null && !watching.done -> watching
             !saveOn() -> null
-            else -> jobs.firstOrNull { !it.done && !it.paused && (retryAt[it.key] ?: 0) < now }
+            // Las que se pararon, detrás: primero la que lleva más tiempo sin probarse.
+            else -> jobs.filter { !it.done && !it.paused && (retryAt[it.key] ?: 0) < now }.minByOrNull { stalledAt[it.key] ?: 0 }
         }
+        if (current == null || current == watching) watchKey = null
         if (current != null) runCatching {
             if (current.direct) driveDirect(current, current == watching) else drive(current, current == watching)
         }.onFailure {
             retryAt[current.key] = now + 60_000
+            stalledAt[current.key] = now
             show(current.key, TorrentLive(it.message ?: "Error en la descarga", error = true))
         }
         // Al acabar se queda abierta hasta guardar, por los subtítulos.
@@ -744,7 +778,8 @@ class TorrentManager(
         for ((id, h) in handles) if (id != current?.id || current.direct) runCatching { h.h.pause() }
         for (j in jobs) if (!j.done && j != current && _live.value[j.key]?.error != true) {
             val f = _live.value[j.key]?.fraction ?: 0f
-            show(j.key, TorrentLive(if (j.paused) "En pausa" else "En espera", f))
+            val skipped = !j.paused && stalledAt.containsKey(j.key)
+            show(j.key, TorrentLive(if (j.paused) "En pausa" else if (skipped) "${(f * 100).toInt()} % · Nadie lo comparte ahora. Se probará otra vez después de las demás." else "En espera", f, skipped = skipped))
         }
 
         if (saveOn() && uploading == null) {
@@ -790,6 +825,9 @@ class TorrentManager(
                 }, f,
             ),
         )
+        // Mientras comprueba lo que ya tenía no recibe nada, pero no está parada.
+        if (st.state().name.startsWith("CHECKING")) watchKey = null
+        else if (!watching) checkStall(job, st.totalPayloadDownload(), f)
     }
 
     /** Pide el vídeo y sus subtítulos; el resto del torrent no se descarga. */
@@ -845,6 +883,7 @@ class TorrentManager(
         val now = _state.value.jobs.firstOrNull { it.key == key }
         if (now?.direct ?: canDirect()) return runCatching {
             retryAt.remove(key)
+            stalledAt.remove(key)
             lastPlayed[key] = System.currentTimeMillis()
             enqueue(key)
             edit { s -> s.copy(jobs = s.jobs.map { if (it.key == key) it.copy(paused = false) else it }) }
@@ -870,6 +909,7 @@ class TorrentManager(
             }
             if (lack > 0) return "Este vídeo ocupa ${size(video.size)} y no cabe en el Fire Stick: faltan ${size(lack)} libres."
             retryAt.remove(key)
+            stalledAt.remove(key)
             lastPlayed[key] = System.currentTimeMillis()
             enqueue(key)
             edit { s -> s.copy(jobs = s.jobs.map { if (it.key == key) it.copy(paused = false) else it }) }
