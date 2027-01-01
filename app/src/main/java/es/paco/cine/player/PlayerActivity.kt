@@ -67,6 +67,7 @@ import es.paco.cine.ui.FocusBox
 import es.paco.cine.ui.ProgressLine
 import es.paco.cine.ui.TextDim
 import es.paco.cine.ui.formatTime
+import es.paco.cine.ui.pedir
 import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -115,6 +116,14 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var videoLayout: VLCVideoLayout
     private var libVlc: LibVLC? = null
     private var player: MediaPlayer? = null
+    /**
+     * Cambiar o parar un vídeo espera a que se cierre el anterior, y si su canal o el disco no responde tarda:
+     * se hace en este hilo, uno por reproductor, para que el mando siga funcionando.
+     */
+    private var cola: java.util.concurrent.ExecutorService? = null
+    @Volatile private var turno = 0
+    /** Aún manda el vídeo anterior: lo que diga (tiempo, final, errores) no cuenta, y preguntarle haría esperar. */
+    private var cambiando = false
     /** Reproductor de la Radio (Media3) para poder dibujar las ondas con su sonido. */
     private var radio: RadioEngine? = null
     private var radioActive by mutableStateOf(false)
@@ -252,29 +261,37 @@ class PlayerActivity : ComponentActivity() {
         p.setEventListener { ev -> onPlayerEvent(ev) }
         libVlc = vlc
         player = p
+        cola = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
 
     private fun releasePlayer() {
         val p = player
         val vlc = libVlc
+        val hilo = cola
         player = null
         libVlc = null
+        cola = null
+        turno++
         p?.setEventListener(null)
         p?.detachViews()
         // Parar libVLC con un disco de red puede tardar: se hace fuera del hilo principal para no bloquear la app.
-        Thread {
+        hilo?.execute {
             runCatching {
                 p?.stop()
                 p?.release()
                 vlc?.release()
             }
-        }.start()
+        }
+        hilo?.shutdown()
     }
 
     /** [keepSubs]: se reabre el mismo vídeo, así que se respetan los subtítulos que tenía puestos. */
     private fun startItem(i: Int, startAt: Long, keepSubs: Boolean = false) {
         val p = player ?: return
         val vlc = libVlc ?: return
+        val hilo = cola ?: return
+        val mio = ++turno
+        cambiando = true
         val cfg = repo.config.value
         val item = items[i]
         index = i
@@ -294,7 +311,7 @@ class PlayerActivity : ComponentActivity() {
         }
         val engine = radio
         if (engine != null && item.path.startsWith("radio:") && item.url != null && item.path !in radioFailed) {
-            if (radioActive.not() && p.isPlaying) p.stop()
+            if (radioActive.not()) hilo.execute { runCatching { p.stop() } }
             radioActive = true
             engine.play(item.url, item.referer)
             return
@@ -326,10 +343,19 @@ class PlayerActivity : ComponentActivity() {
         for (sub in item.subtitles) {
             media.addSlave(IMedia.Slave(IMedia.Slave.Type.Subtitle, 4, es.paco.cine.data.mediaUrl(cfg, sub)))
         }
-        p.media = media
-        media.release()
-        p.play()
-        subFile?.let { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(it), subsOn) }
+        val sub = subFile
+        val subOn = subsOn
+        hilo.execute {
+            // Si ya se ha pedido otro (pasando canales deprisa), este no llega a abrirse.
+            if (turno == mio) runCatching { p.media = media }
+            media.release()
+            // Detrás de los últimos avisos del vídeo anterior y delante de los del nuevo.
+            runOnUiThread { if (turno == mio) cambiando = false }
+            if (turno == mio) runCatching {
+                p.play()
+                sub?.let { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(it), subOn) }
+            }
+        }
     }
 
     /**
@@ -374,6 +400,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun onPlayerEvent(ev: MediaPlayer.Event) {
         val p = player ?: return
+        if (cambiando) return
         when (ev.type) {
             MediaPlayer.Event.Playing -> {
                 playing = true
@@ -401,6 +428,7 @@ class PlayerActivity : ComponentActivity() {
             }
             MediaPlayer.Event.EndReached -> if (live) {
                 error = "La emisión se ha cortado. Pulsa ▲ o ▼ para cambiar de canal."
+                controlsVisible = false
             } else {
                 val len = if (lengthMs > 0) lengthMs else timeMs
                 repo.updateProgress(items[index].path, len, len)
@@ -419,7 +447,8 @@ class PlayerActivity : ComponentActivity() {
                     return
                 }
                 buffering = false
-                controlsVisible = true
+                // En directo, los controles ocultos dejan que ▲ ▼ abran la lista de canales, como dice el aviso.
+                controlsVisible = !live
                 if (url != null && url.startsWith("rtsp")) {
                     error = "Comprobando la cámara…"
                     val host = Uri.parse(url).host
@@ -443,7 +472,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun saveProgress(force: Boolean) {
-        if (live) return
+        if (live || cambiando) return
         val now = System.currentTimeMillis()
         if (!force && now - lastSaved < 10_000) return
         val p = player ?: return
@@ -457,7 +486,7 @@ class PlayerActivity : ComponentActivity() {
 
     /** Dónde está el vídeo, contando un salto que VLC aún no ha terminado. */
     private fun currentPosition(): Long = when {
-        !started && pendingSeek > 0 -> pendingSeek
+        !started -> pendingSeek
         settling != null -> settling ?: timeMs
         else -> player?.time?.takeIf { it > 0 } ?: timeMs
     }
@@ -507,6 +536,7 @@ class PlayerActivity : ComponentActivity() {
     private fun togglePause() {
         if (radioActive) { radio?.toggle(); showControls(); return }
         val p = player ?: return
+        if (cambiando) { showControls(); return }
         if (p.isPlaying) p.pause() else p.play()
         showControls()
     }
@@ -515,7 +545,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun changeAudioDelay(deltaMs: Long) {
         audioDelayMs = (audioDelayMs + deltaMs).coerceIn(-3000, 3000)
-        player?.setAudioDelay(audioDelayMs * 1000)
+        if (!cambiando) player?.setAudioDelay(audioDelayMs * 1000)
         repo.saveConfig(repo.config.value.copy(audioDelayMs = audioDelayMs))
         lastInteraction = System.currentTimeMillis()
     }
@@ -579,47 +609,61 @@ class PlayerActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_UP) finish()
             return true
         }
+        // Lo que se atiende al pulsar se gasta también al soltar: si no, soltar OK pulsaría el botón que acaba de salir.
+        if (event.action == KeyEvent.ACTION_UP && gastadas.remove(event.keyCode)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
+            val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+            if (ok && event.repeatCount > 0 && event.keyCode in gastadas) return true
+            if (atajo(event)) { gastadas += event.keyCode; return true }
+            gastadas -= event.keyCode
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private val gastadas = HashSet<Int>()
+
+    /** Teclas con un uso propio en el reproductor. Devuelve false si son para los botones de la pantalla. */
+    private fun atajo(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekKey(event, forward = true); return true }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> { seekKey(event, forward = false); return true }
+            KeyEvent.KEYCODE_MENU -> { showControls(); menu = if (menu == null) "subs" else null; return true }
+        }
+        if (menu == "sync") {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekKey(event, forward = true); return true }
-                KeyEvent.KEYCODE_MEDIA_REWIND -> { seekKey(event, forward = false); return true }
-                KeyEvent.KEYCODE_MENU -> { showControls(); menu = if (menu == null) "subs" else null; return true }
+                KeyEvent.KEYCODE_DPAD_LEFT -> { changeAudioDelay(-50); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { changeAudioDelay(50); return true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { menu = null; return true }
             }
-            if (menu == "sync") {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { changeAudioDelay(-50); return true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { changeAudioDelay(50); return true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { menu = null; return true }
-                }
+        }
+        if (live && error != null && menu == null && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) { menu = "channels"; return true }
+        if (live && !controlsVisible && menu == null) {
+            when (event.keyCode) {
+                // Botones de canal del mando: cambian directamente.
+                KeyEvent.KEYCODE_CHANNEL_UP -> { switchChannel(-1); return true }
+                KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(1); return true }
+                // Flechas: abren la lista de canales; se cambia al pulsar OK sobre uno.
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { menu = "channels"; return true }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showControls(); return true }
             }
-            if (live && !controlsVisible && menu == null) {
-                when (event.keyCode) {
-                    // Botones de canal del mando: cambian directamente.
-                    KeyEvent.KEYCODE_CHANNEL_UP -> { switchChannel(-1); return true }
-                    KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(1); return true }
-                    // Flechas: abren la lista de canales; se cambia al pulsar OK sobre uno.
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { menu = "channels"; return true }
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showControls(); return true }
-                }
-            }
-            if (!live && menu == null && (!controlsVisible || barFocused)) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { seekKey(event, forward = false); return true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { seekKey(event, forward = true); return true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        if (event.repeatCount == 0) { if (seekTarget != null) commitSeek() else togglePause() }
-                        return true
-                    }
-                }
-            }
-            if (!controlsVisible && menu == null) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); return true }
+        }
+        if (!live && menu == null && (!controlsVisible || barFocused)) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { seekKey(event, forward = false); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { seekKey(event, forward = true); return true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (event.repeatCount == 0) { if (seekTarget != null) commitSeek() else togglePause() }
+                    return true
                 }
             }
         }
-        return super.dispatchKeyEvent(event)
+        if (!controlsVisible && menu == null) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { showControls(); return true }
+            }
+        }
+        return false
     }
 
     // ---------------- UI ----------------
@@ -669,7 +713,8 @@ class PlayerActivity : ComponentActivity() {
                         .padding(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 32.dp),
                 ) { TimeBar(focusable = false) }
             }
-            if (controlsVisible || (!live && error != null)) {
+            // Con un panel abierto no se pintan: el mando no puede irse a los botones de detrás, y al cerrarlo recuperan el foco.
+            if (menu == null && (controlsVisible || (!live && error != null))) {
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
@@ -714,7 +759,8 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                 }
-                LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
+                // También cuando desaparece «Siguiente episodio», que podía tener el foco.
+                LaunchedEffect(live || index + 1 < items.size) { playFocus.pedir() }
             }
             when (val m = menu) {
                 null -> {}
@@ -814,7 +860,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
+        LaunchedEffect(Unit) { first.pedir() }
     }
 
     @Composable
@@ -868,7 +914,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(Unit) { delay(80); runCatching { current.requestFocus() } }
+        LaunchedEffect(Unit) { current.pedir() }
     }
 
     @Composable
@@ -901,12 +947,12 @@ class PlayerActivity : ComponentActivity() {
                 Text("◀ adelanta el sonido, ▶ lo retrasa (de 50 en 50 ms). Se guarda para todos los vídeos. OK para cerrar.", color = TextDim, fontSize = 12.sp)
             }
         }
-        LaunchedEffect(Unit) { delay(50); runCatching { focus.requestFocus() } }
+        LaunchedEffect(Unit) { focus.pedir() }
     }
 
     @Composable
     private fun TrackMenu(kind: String) {
-        val p = player
+        val p = player.takeUnless { cambiando }
         val options: List<Pair<String, () -> Unit>> = when (kind) {
             "audio" -> (p?.audioTracks ?: emptyArray()).filter { it.id >= 0 }.map { t ->
                 (t.name + if (t.id == p?.audioTrack) "  ✓" else "") to { p?.audioTrack = t.id; menu = null }
@@ -950,7 +996,7 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(kind) { delay(50); runCatching { first.requestFocus() } }
+        LaunchedEffect(kind) { first.pedir() }
     }
 }
 

@@ -179,7 +179,7 @@ class TorrentManager(
     /** Último error al abrir un vídeo, para el reproductor. */
     @Volatile var lastError: String? = null
 
-    private fun daemon(name: String) = java.util.concurrent.ThreadFactory { r -> Thread(r, name).apply { isDaemon = true } }
+    private fun daemon(name: String) = java.util.concurrent.ThreadFactory { r -> Thread({ suave { r.run() } }, name).apply { isDaemon = true } }
     private val timer = Executors.newSingleThreadScheduledExecutor(daemon("torrent-pump"))
     private val uploader = Executors.newSingleThreadExecutor(daemon("torrent-save"))
     private val magnets = Executors.newFixedThreadPool(2, daemon("torrent-magnet"))
@@ -526,7 +526,7 @@ class TorrentManager(
         val s = SessionManager(false)
         // Lectura y escritura normales: el modo por defecto (mmap) cambia el control de errores de
         // memoria del sistema y puede cerrar la app de golpe.
-        s.start(SessionParams(sp).apply { setPosixDiskIO() })
+        suave { s.start(SessionParams(sp).apply { setPosixDiskIO() }) }
         session = s
         s
     }
@@ -566,7 +566,7 @@ class TorrentManager(
             // Al reabrir el torrent (por tandas), volver pronto con los mismos usuarios.
             .setInteger(settings_pack.int_types.min_reconnect_time.swigValue(), 5)
         SessionManager(false).also {
-            it.start(SessionParams(sp).apply { setPosixDiskIO() })
+            suave { it.start(SessionParams(sp).apply { setPosixDiskIO() }) }
             // libtorrent se salta el límite de envíos con la red de casa: quitar ese trato aparte.
             it.swig().set_peer_class_filter(ip_filter().apply {
                 val err = error_code()
@@ -1125,4 +1125,14 @@ class TorrentManager(
         closeDirect()
         stopSession()
     }
+}
+
+/**
+ * Hace algo con menos prioridad que la pantalla, para que las descargas no dejen sin respuesta al mando.
+ * Los hilos que se crean dentro (los de libtorrent) la heredan. Fuera de Android no hace nada.
+ */
+internal fun <T> suave(f: () -> T): T {
+    val before = runCatching { android.os.Process.getThreadPriority(0) }.getOrNull()
+    runCatching { android.os.Process.setThreadPriority(5) }
+    try { return f() } finally { if (before != null) runCatching { android.os.Process.setThreadPriority(before) } }
 }

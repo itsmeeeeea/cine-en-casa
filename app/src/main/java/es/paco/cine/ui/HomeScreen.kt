@@ -209,6 +209,8 @@ fun SubTabs(vm: AppViewModel) {
 
 @Composable
 fun HomeScreen(vm: AppViewModel, listState: LazyListState) {
+    // Si lo que se abrió ya no está, que no atraiga el foco más tarde.
+    LaunchedEffect(Unit) { delay(1500); vm.volverA = null }
     if (es.paco.cine.ui.skin.Skins.isReloj) { es.paco.cine.ui.skin.reloj.RelojHome(vm, listState); return }
     val tab by vm.tab.collectAsState()
     val sub by vm.subTab.collectAsState()
@@ -231,7 +233,7 @@ fun HomeScreen(vm: AppViewModel, listState: LazyListState) {
             AppViewModel.Tab.Camaras -> CamerasContent(vm)
         }
     }
-    LaunchedEffect(Unit) { if (vm.lastHomeFocus == null) runCatching { tabFocus.requestFocus() } }
+    FocoInicial(tabFocus, alEntrar = remember { vm.lastHomeFocus == null && vm.volverA == null })
 }
 
 @Composable
@@ -355,11 +357,11 @@ private fun ContinueCard(title: String, subtitle: String, image: String?, progre
 
 /** Carátula vertical con el título abajo, como en la maqueta. */
 @Composable
-fun ItemPoster(vm: AppViewModel, item: Any, modifier: Modifier = Modifier, onFocused: () -> Unit = {}) {
+fun ItemPoster(vm: AppViewModel, item: Any, modifier: Modifier = Modifier, volver: String? = null, onFocused: () -> Unit = {}) {
     val prog by vm.progress.collectAsState()
     val (title, poster, onClick) = when (item) {
-        is Movie -> Triple(item.title, tmdbImage(item.poster, "w342"), { vm.navigate(Screen.MovieDetail(item.path)) })
-        is Show -> Triple(item.title, tmdbImage(item.poster, "w342"), { vm.navigate(Screen.ShowDetail(item.key)) })
+        is Movie -> Triple(item.title, tmdbImage(item.poster, "w342"), { vm.volverA = volver; vm.navigate(Screen.MovieDetail(item.path)) })
+        is Show -> Triple(item.title, tmdbImage(item.poster, "w342"), { vm.volverA = volver; vm.navigate(Screen.ShowDetail(item.key)) })
         else -> return
     }
     val progress = (item as? Movie)?.let { prog[it.path]?.takeIf { p -> p.inProgress }?.fraction }
@@ -440,7 +442,8 @@ internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             itemsIndexed(items, key = { _, it -> if (it is Movie) "m:" + it.path else "s:" + (it as Show).key }) { _, it ->
-                ItemPoster(vm, it)
+                val key = if (it is Movie) "m:" + it.path else "s:" + (it as Show).key
+                ItemPoster(vm, it, Modifier.volver(vm, key), volver = key)
             }
         }
     }
@@ -496,7 +499,7 @@ internal fun AlbumGrid(vm: AppViewModel) {
                 }
                 itemsIndexed(list, key = { _, p -> p.path }) { _, p ->
                     val i = lib.photos.indexOf(p)
-                    FocusBox(onClick = { if (p.isVideo) playAlbumVideo(ctx, p) else vm.navigate(Screen.PhotoView(i)) }, modifier = Modifier.height(124.dp)) {
+                    FocusBox(onClick = { if (p.isVideo) playAlbumVideo(ctx, p) else { vm.volverA = "a:" + p.path; vm.navigate(Screen.PhotoView(i)) } }, modifier = Modifier.volver(vm, "a:" + p.path).height(124.dp)) {
                         AlbumThumb(p)
                     }
                 }

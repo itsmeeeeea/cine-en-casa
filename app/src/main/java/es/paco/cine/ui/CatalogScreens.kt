@@ -48,9 +48,10 @@ fun CatalogScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) {
         if (s.items.isEmpty() && !s.loading) vm.openGenre(s.genre)
         // Al volver de una ficha, a la misma carátula.
-        val there = vm.catalogFocus != null && runCatching { back.requestFocus() }.isSuccess
-        if (!there) runCatching { pills.requestFocus() }
+        val there = vm.catalogFocus != null && back.pedir()
+        if (!there) pills.pedir()
     }
+    FocoInicial(pills, alEntrar = false)
     Column(Modifier.fillMaxSize().padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.padding(start = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Catálogo", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -107,8 +108,8 @@ fun CatalogDetailScreen(vm: AppViewModel, f: es.paco.cine.data.FoundTorrent) {
     val play = remember { FocusRequester() }
     LaunchedEffect(f.id) {
         vm.loadFilm(f)
-        runCatching { play.requestFocus() }
     }
+    FocoInicial(play)
     // Sin sinopsis en español, la que da Internet Archive.
     LaunchedEffect(f.id, film) { if (f.id in films && film?.overview.isNullOrBlank()) vm.loadArchiveText(f) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {

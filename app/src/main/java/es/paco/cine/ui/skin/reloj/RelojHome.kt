@@ -48,6 +48,7 @@ import es.paco.cine.ui.AlbumGrid
 import es.paco.cine.ui.AppViewModel
 import es.paco.cine.ui.CamerasContent
 import es.paco.cine.ui.Celeste
+import es.paco.cine.ui.FocoInicial
 import es.paco.cine.ui.InicioContent
 import es.paco.cine.ui.LiveContent
 import es.paco.cine.ui.PillBg
@@ -199,6 +200,8 @@ private fun PortadaReloj(vm: AppViewModel, listState: LazyListState) {
                     val again by vm.homeFocusAgain.collectAsState()
                     // Al entrar, el foco va a lo último elegido; la primera vez, a Series.
                     if ((vm.lastHomeFocus ?: "series") == key) LaunchedEffect(again) { runCatching { fr.requestFocus() } }
+                    // Lo último elegido puede no estar ya (una película terminada).
+                    if (key == "series") FocoInicial(fr, alEntrar = false)
                     Modifier.focusRequester(fr)
                 },
                 onFocused = { key -> vm.lastHomeFocus = key },
@@ -252,5 +255,5 @@ private fun Barra(vm: AppViewModel, tab: AppViewModel.Tab, sub: AppViewModel.Sub
             Text(now.format(HORA), color = Color.White, fontSize = 24.sp, fontFamily = Cifras, letterSpacing = 1.sp)
         }
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    FocoInicial(first, alEntrar = remember { vm.volverA == null })
 }

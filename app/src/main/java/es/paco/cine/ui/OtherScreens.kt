@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,9 +77,14 @@ fun TvTextField(
     onDone: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun end(t: String) = TextFieldValue(t, TextRange(t.length))
+    var typed by remember { mutableStateOf(end(value)) }
+    // El texto puede cambiar desde fuera (el móvil).
+    val shown = if (typed.text == value) typed else end(value)
     OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = shown,
+        onValueChange = { Mando.escrito = System.currentTimeMillis(); typed = it; if (it.text != value) onValueChange(it.text) },
         label = { Text(label) },
         singleLine = true,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
@@ -86,7 +94,9 @@ fun TvTextField(
         ),
         keyboardActions = KeyboardActions(onDone = {
             onDone()
-            focusManager.moveFocus(FocusDirection.Down)
+            // Cerrar el teclado siempre: si no hay nada debajo el foco no se mueve y se quedaría abierto.
+            keyboard?.hide()
+            if (!focusManager.moveFocus(FocusDirection.Down)) focusManager.moveFocus(FocusDirection.Right)
         }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Color.White, unfocusedTextColor = Color.White,
@@ -99,6 +109,10 @@ fun TvTextField(
             when (e.key) {
                 Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
                 Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                // Al llegar al borde del texto se pasa al botón de al lado; si no, el campo no deja salir.
+                Key.DirectionRight -> shown.selection.end >= shown.text.length && focusManager.moveFocus(FocusDirection.Right)
+                Key.DirectionLeft -> shown.selection.start == 0 && focusManager.moveFocus(FocusDirection.Left)
+                Key.DirectionCenter -> { keyboard?.show(); true }
                 else -> false
             }
         },
@@ -109,15 +123,21 @@ fun TvTextField(
 fun SearchScreen(vm: AppViewModel) {
     val lib by vm.library.collectAsState()
     val prog by vm.progress.collectAsState()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val fieldFocus = remember { FocusRequester() }
     val index: List<Pair<Any, String>> = remember(lib) {
         lib.movies.map { m -> m to NameParser.normalize((listOf(m.title, m.fileTitle, m.director.orEmpty()) + m.cast + m.genres).joinToString(" | ")) } +
             lib.shows.map { s -> s to NameParser.normalize((listOf(s.title) + s.cast + s.genres).joinToString(" | ")) }
     }
-    val results: List<Any> = remember(query, index) {
-        val q = NameParser.normalize(query)
-        if (q.isBlank()) emptyList() else index.filter { it.second.contains(q) }.map { it.first }.take(120)
+    fun find(text: String): List<Any> {
+        val q = NameParser.normalize(text)
+        return if (q.isBlank()) emptyList() else index.filter { it.second.contains(q) }.map { it.first }.take(120)
+    }
+    var results by remember { mutableStateOf(find(query)) }
+    // Las carátulas cambian al dejar de escribir un momento: a cada letra, el Fire Stick no da abasto con el teclado.
+    LaunchedEffect(query, index) {
+        kotlinx.coroutines.delay(300)
+        results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { find(query) }
     }
     Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 32.dp, end = 48.dp)) {
         Text("Buscar", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -134,16 +154,16 @@ fun SearchScreen(vm: AppViewModel) {
             items(results, key = { if (it is Movie) "m:" + it.path else "s:" + (it as Show).key }) { item ->
                 Column {
                 when (item) {
-                    is Movie -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.navigate(Screen.MovieDetail(item.path)) }, {},
+                    is Movie -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.volverA = "m:" + item.path; vm.navigate(Screen.MovieDetail(item.path)) }, {}, Modifier.volver(vm, "m:" + item.path),
                         progress = prog[item.path]?.takeIf { it.inProgress }?.fraction, watched = prog[item.path]?.watched == true)
-                    is Show -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.navigate(Screen.ShowDetail(item.key)) }, {})
+                    is Show -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.volverA = "s:" + item.key; vm.navigate(Screen.ShowDetail(item.key)) }, {}, Modifier.volver(vm, "s:" + item.key))
                 }
                 GenreLine((item as? Movie)?.genres ?: (item as Show).genres, 130.dp)
                 }
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
+    FocoInicial(fieldFocus, alEntrar = remember { vm.volverA == null })
 }
 
 /**
@@ -187,8 +207,8 @@ fun FixMatchScreen(vm: AppViewModel, isShow: Boolean, id: String, initialQuery: 
     }
     LaunchedEffect(Unit) {
         search()
-        runCatching { fieldFocus.requestFocus() }
     }
+    FocoInicial(fieldFocus)
     Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 32.dp, end = 48.dp)) {
         Text(if (isShow) "Corregir serie" else "Corregir película", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Gap(10.dp)
@@ -275,5 +295,6 @@ fun FolderPickScreen(vm: AppViewModel, role: String) {
             }
         }
     }
-    LaunchedEffect(path, dirs != null) { runCatching { first.requestFocus() } }
+    FocoInicial(first)
+    LaunchedEffect(path, dirs != null) { first.pedir() }
 }

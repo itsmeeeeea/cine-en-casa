@@ -103,7 +103,7 @@ class DirectDownload(
     val fraction: Float get() = synchronized(written) { written.cardinality() }.toFloat() / total
     fun has(piece: Int) = synchronized(written) { written.get(piece) }
 
-    private val thread = Thread({ runCatching { run() }.onFailure { if (!closed) error = TorrentManager.reason(it) }; finish() }, "torrent-direct").apply { isDaemon = true }
+    private val thread = Thread({ runCatching { suave { run() } }.onFailure { if (!closed) error = TorrentManager.reason(it) }; finish() }, "torrent-direct").apply { isDaemon = true }
     fun start() = thread.start()
 
     /** Para y espera a que termine de escribir lo que tenga entre manos. */

@@ -88,6 +88,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Key of the last focused card on the home screen, to put the focus back when returning. */
     var lastHomeFocus: String? = null
+    /** Carátula o foto que se ha abierto desde una cuadrícula, para volver a ella. */
+    var volverA: String? = null
 
     private val _status = MutableStateFlow<String?>(null)
     val status = _status.asStateFlow()

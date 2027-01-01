@@ -58,7 +58,7 @@ fun TorrentSearchScreen(vm: AppViewModel) {
     }
     // Lo que se busca desde el móvil sale también aquí.
     LaunchedEffect(s.query) { if (s.query.isNotBlank()) query = s.query }
-    LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+    FocoInicial(field)
     Row(Modifier.fillMaxSize().padding(start = 64.dp, top = 32.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         PhoneColumn(vm, "Escanéalo para escribir la búsqueda en el móvil (misma wifi), con esta pantalla abierta.")
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -110,7 +110,7 @@ fun TorrentSourcesScreen(vm: AppViewModel) {
         vm.phoneServer.start()
         onDispose { vm.phoneServer.stop() }
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    FocoInicial(first)
     fun add() {
         if (busy) return
         busy = true

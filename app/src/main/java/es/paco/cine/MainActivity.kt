@@ -93,12 +93,13 @@ class MainActivity : ComponentActivity() {
                 // Botón de la luna (skin Reloj gigante): salvapantallas ya.
                 LaunchedEffect(Unit) { vm.saverNow.collect { saverOn = true } }
                 // Salvapantallas: tras X minutos sin tocar el mando. Solo cuenta con esta pantalla delante: mientras
-                // se ve una película las pulsaciones van al reproductor y aquí parecería que no hay nadie.
+                // se ve una película las pulsaciones van al reproductor y aquí parecería que no hay nadie. Lo mismo
+                // pasa con un diálogo abierto (otra ventana) y al escribir con el teclado en pantalla.
                 LaunchedEffect(cfg.screensaver, cfg.screensaverMin) {
                     while (true) {
                         delay(10_000)
-                        val idle = System.currentTimeMillis() - lastInput
-                        if (lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED && !saverOn && cfg.screensaver != "no" && idle > cfg.screensaverMin * 60_000L &&
+                        val idle = System.currentTimeMillis() - maxOf(lastInput, es.paco.cine.ui.Mando.escrito)
+                        if (lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED && hasWindowFocus() && !saverOn && cfg.screensaver != "no" && idle > cfg.screensaverMin * 60_000L &&
                             stack.last() !is Screen.PhotoView && !isFinishing
                         ) saverOn = true
                     }
@@ -115,7 +116,16 @@ class MainActivity : ComponentActivity() {
                     },
                 ) {
                     if (es.paco.cine.ui.skin.Skins.isReloj) es.paco.cine.ui.skin.reloj.FondoReloj(vm) else es.paco.cine.ui.AppBackground()
-                    when (val s = stack.last()) {
+                    // Cada pantalla guarda su estado (búsqueda, filtros, por dónde iba la lista) mientras hay otra encima.
+                    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                    val keys = stack.mapIndexed { i, s -> "$i:${s.hashCode()}" }
+                    val before = androidx.compose.runtime.remember { mutableSetOf<String>() }
+                    LaunchedEffect(keys) {
+                        (before - keys.toSet()).forEach { holder.removeState(it) }
+                        before.clear()
+                        before.addAll(keys)
+                    }
+                    es.paco.cine.ui.ConFoco { holder.SaveableStateProvider(keys.last()) { when (val s = stack.last()) {
                         Screen.Home -> HomeScreen(vm, homeListState)
                         is Screen.MovieDetail -> MovieDetailScreen(vm, s.path)
                         is Screen.ShowDetail -> ShowDetailScreen(vm, s.key)
@@ -128,7 +138,7 @@ class MainActivity : ComponentActivity() {
                         is Screen.CatalogDetail -> es.paco.cine.ui.CatalogDetailScreen(vm, s.item)
                         Screen.TorrentSources -> es.paco.cine.ui.TorrentSourcesScreen(vm)
                         is Screen.FolderPick -> FolderPickScreen(vm, s.role)
-                    }
+                    } } }
                     if (saverOn) {
                         es.paco.cine.ui.Screensaver(vm, cfg.screensaver) { cams, dur -> launchCams(cams, dur) }
                     }

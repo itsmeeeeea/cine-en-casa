@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -28,6 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -90,12 +93,10 @@ fun MovieDetailScreen(vm: AppViewModel, path: String) {
                 if (movie.is4k) Text("Este Fire Stick muestra hasta 1080p: los archivos 4K pueden ir a tirones.", color = Color(0xFFFFB74D), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 Gap(22.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (p?.inProgress == true) {
-                        TvButton("▶ Reanudar (${formatTime(p.positionMs)})", { playMovie(ctx, vm, movie, resume = true) }, Modifier.focusRequester(playFocus), primary = true)
-                        TvButton("Desde el principio", { playMovie(ctx, vm, movie, resume = false) })
-                    } else {
-                        TvButton("▶ Reproducir", { playMovie(ctx, vm, movie, resume = false) }, Modifier.focusRequester(playFocus), primary = true)
-                    }
+                    // El mismo botón en los dos casos: si fuera otro, al volver de ver la película el foco se perdería.
+                    val half = p?.inProgress == true
+                    TvButton(if (half) "▶ Reanudar (${formatTime(p!!.positionMs)})" else "▶ Reproducir", { playMovie(ctx, vm, movie, resume = half) }, Modifier.focusRequester(playFocus), primary = true)
+                    if (half) TvButton("Desde el principio", { playMovie(ctx, vm, movie, resume = false) })
                     TvButton(if (p?.watched == true) "Marcar no vista" else "Marcar vista", { vm.setWatched(listOf(movie.path), p?.watched != true) })
                     TvButton("Corregir", { vm.navigate(Screen.FixMatch(false, movie.path, movie.fileTitle)) })
                 }
@@ -108,7 +109,7 @@ fun MovieDetailScreen(vm: AppViewModel, path: String) {
             }
         }
     }
-    LaunchedEffect(movie.path) { runCatching { playFocus.requestFocus() } }
+    FocoInicial(playFocus)
 }
 
 @Composable
@@ -158,9 +159,15 @@ fun ShowDetailScreen(vm: AppViewModel, key: String) {
             }
             Gap(28.dp)
             Column(Modifier.fillMaxSize()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
-                    items(show.seasons) { s ->
-                        FocusBox(onClick = { season = s }, onFocused = { season = s }, shape = RoundedCornerShape(50), focusedScale = 1.05f) { f ->
+                // Al subir desde los capítulos se entra por la temporada que se está viendo, no por la que quede más cerca.
+                val current = remember { FocusRequester() }
+                @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                Row(
+                    Modifier.focusProperties { enter = { current } }.focusGroup().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp, horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    show.seasons.forEach { s ->
+                        FocusBox(onClick = { season = s }, onFocused = { season = s }, modifier = if (s == season) Modifier.focusRequester(current) else Modifier, shape = RoundedCornerShape(50), focusedScale = 1.05f) { f ->
                             Text(
                                 "Temporada $s", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                 color = if (f) Color.Black else Color.White,
@@ -195,7 +202,7 @@ fun ShowDetailScreen(vm: AppViewModel, key: String) {
             }
         }
     }
-    LaunchedEffect(show.key) { runCatching { playFocus.requestFocus() } }
+    FocoInicial(playFocus)
 }
 
 /** Qué borrar de una serie: un capítulo, la temporada que se está viendo o todo. Siempre pide confirmación. */
@@ -240,7 +247,7 @@ private fun DeleteShowDialog(vm: AppViewModel, show: Show, season: Int, onDismis
                 }
                 Pill("Cancelar", onClick = onDismiss)
             }
-            LaunchedEffect(choosing) { runCatching { first.requestFocus() } }
+            LaunchedEffect(choosing) { first.pedir() }
         }
     }
 }

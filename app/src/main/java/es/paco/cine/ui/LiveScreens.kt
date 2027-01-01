@@ -161,6 +161,8 @@ fun LiveContent(vm: AppViewModel) {
     val visible = remember(channels, hidden) { channels.filter { it.name !in hidden } }
     val countries = remember(visible) { listOf("Todos") + visible.map { it.country }.filter { it.isNotBlank() }.distinct() }
     if (country !in countries && countries.size > 1) country = countries.getOrElse(1) { "Todos" }
+    // Al quitar el último favorito, ese grupo desaparece.
+    if (favs.isEmpty() && group == "★ Favoritos") group = "Todas"
     val inCountry = remember(visible, country) { visible.filter { country == "Todos" || it.country == country } }
     val groups = remember(inCountry, favs.isEmpty()) {
         (if (favs.isNotEmpty()) listOf("★ Favoritos") else emptyList()) + listOf("Todas") + inCountry.map { it.group }.filter { it.isNotBlank() }.distinct()
@@ -233,9 +235,12 @@ fun LiveVideo(url: String, referer: String? = null, rtsp: Boolean = false) {
     val vlc = remember { org.videolan.libvlc.LibVLC(ctx, arrayListOf("--network-caching=1500", "--no-audio")) }
     val ch = remember(url, referer) { Channel("", url, null, referer, "") }
     val player = remember { org.videolan.libvlc.MediaPlayer(vlc) }
+    // Parar o cambiar un canal que no responde deja esperando a quien lo pide: en un hilo aparte, para que el mando siga.
+    val cola = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    val turno = remember { java.util.concurrent.atomic.AtomicInteger() }
     var layout by remember { mutableStateOf<org.videolan.libvlc.util.VLCVideoLayout?>(null) }
     androidx.compose.ui.viewinterop.AndroidView(
-        factory = { c -> org.videolan.libvlc.util.VLCVideoLayout(c).also { layout = it } },
+        factory = { c -> org.videolan.libvlc.util.VLCVideoLayout(c).also { it.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS; layout = it } },
         modifier = Modifier.fillMaxSize(),
     )
     LaunchedEffect(layout) {
@@ -244,9 +249,10 @@ fun LiveVideo(url: String, referer: String? = null, rtsp: Boolean = false) {
     }
     LaunchedEffect(ch.url, layout) {
         if (layout == null) return@LaunchedEffect
-        runCatching { player.stop() }
+        val mio = turno.incrementAndGet()
+        cola.execute { runCatching { player.stop() } }
         kotlinx.coroutines.delay(900)
-        runCatching {
+        cola.execute { if (turno.get() == mio) runCatching {
             val media = org.videolan.libvlc.Media(vlc, android.net.Uri.parse(ch.url))
             ch.referer?.let { media.addOption(":http-referrer=$it") }
             if (rtsp || ch.url.startsWith("rtsp")) {
@@ -260,12 +266,14 @@ fun LiveVideo(url: String, referer: String? = null, rtsp: Boolean = false) {
             media.release()
             player.volume = 0
             player.play()
-        }
+        } }
     }
     DisposableEffect(Unit) {
         onDispose {
+            turno.incrementAndGet()
             runCatching { player.detachViews() }
-            Thread { runCatching { player.stop(); player.release(); vlc.release() } }.start()
+            cola.execute { runCatching { player.stop(); player.release(); vlc.release() } }
+            cola.shutdown()
         }
     }
 }
@@ -275,7 +283,7 @@ fun LiveVideo(url: String, referer: String? = null, rtsp: Boolean = false) {
 private fun ChannelOptions(name: String, isFav: Boolean, onFav: () -> Unit, onHide: () -> Unit, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
-        Column(
+        CineTheme { Column(
             Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xF0141418)).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -283,9 +291,10 @@ private fun ChannelOptions(name: String, isFav: Boolean, onFav: () -> Unit, onHi
             Pill(if (isFav) "Quitar de favoritos" else "★ Añadir a favoritos", onClick = onFav, focusRequester = first)
             Pill("Ocultar este canal", onClick = onHide)
             Pill("Cancelar", onClick = onClose)
-        }
+        } }
+        // Aquí dentro: el diálogo es otra ventana y fuera aún no existe el botón.
+        LaunchedEffect(Unit) { first.pedir() }
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
 @Composable
@@ -451,7 +460,7 @@ fun PhotoViewer(vm: AppViewModel, start: Int) {
             )
         }
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    FocoInicial(focus)
 }
 
 @Suppress("unused")
