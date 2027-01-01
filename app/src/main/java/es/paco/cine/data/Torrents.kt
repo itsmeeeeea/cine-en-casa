@@ -160,6 +160,8 @@ class TorrentManager(
     val state: StateFlow<TorrentState> = _state.asStateFlow()
     private val _live = MutableStateFlow<Map<String, TorrentLive>>(emptyMap())
     val live: StateFlow<Map<String, TorrentLive>> = _live.asStateFlow()
+    /** Lo deducido de cada torrent: leer los nombres de una serie entera es lento en el Fire Stick. */
+    private val guesses = java.util.concurrent.ConcurrentHashMap<String, Pair<TorrentItem, String?>>()
 
     private val lock = Any()
     private var session: SessionManager? = null
@@ -210,6 +212,7 @@ class TorrentManager(
 
     @Synchronized
     private fun show(key: String, l: TorrentLive?) {
+        if (_live.value[key] == l) return
         _live.value = if (l == null) _live.value - key else _live.value + (key to l)
     }
 
@@ -227,7 +230,8 @@ class TorrentManager(
 
     /** Lo elegido o lo que se deduce del nombre; null si hay que preguntar antes de guardar. */
     fun knownDest(item: TorrentItem): String? =
-        _state.value.dest[item.id] ?: NameParser.guessRole(item.name, item.videos.map { it.path })
+        _state.value.dest[item.id] ?: guesses[item.id]?.takeIf { it.first === item }?.second
+            ?: NameParser.guessRole(item.name, item.videos.map { it.path }).also { guesses[item.id] = item to it }
 
     /** Nombre con el que se guardará en Películas. */
     fun setSaveAs(id: String, name: String) = edit { s -> s.copy(items = s.items.map { if (it.id == id) it.copy(saveAs = name) else it }) }

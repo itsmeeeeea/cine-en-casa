@@ -58,7 +58,9 @@ object NameParser {
         segments.dropLast(1).any { albumFolder.containsMatchIn(it.trim()) }
     /** Quita caracteres que la tele no sabe pintar (salen como cuadraditos). */
     fun printable(s: String): String =
-        s.replace(Regex("""[\p{C}\p{Co}\uFFFD\u25A1\u25AF]"""), " ").replace(Regex("""\s+"""), " ").trim()
+        s.replace(unprintable, " ").replace(spaces, " ").trim()
+    private val unprintable = Regex("""[\p{C}\p{Co}\uFFFD\u25A1\u25AF]""")
+    private val spaces = Regex("""\s+""")
 
     /**
      * Nombres escritos con números en vez de letras (R0S3W00D → ROSEWOOD): en palabras que

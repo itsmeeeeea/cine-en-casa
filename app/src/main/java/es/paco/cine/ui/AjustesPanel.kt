@@ -1,9 +1,9 @@
 package es.paco.cine.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -24,33 +26,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.first
 
 /*
  * Piezas de la pantalla de Ajustes: apartados a la izquierda, filas «nombre · valor» a la
@@ -82,11 +80,14 @@ class Ajuste(
     val progreso: Float? = null,
     /** El detalle cuenta un problema. */
     val alerta: Boolean = false,
-    /** Título del panel; vacío, el de la fila. */
-    val panel: String = "",
+    /** Título del panel; sin él, el de la fila. */
+    val panel: (() -> String)? = null,
+    /** En vez de [options], cuando hay muchas filas: se preparan solo al abrir esta. */
+    val alAbrir: (() -> List<Opcion>)? = null,
     val onClick: (() -> Unit)? = null,
 ) {
-    val activo: Boolean get() = onClick != null || options.isNotEmpty()
+    val activo: Boolean get() = onClick != null || alAbrir != null || options.isNotEmpty()
+    fun opciones() = alAbrir?.invoke() ?: options
 }
 
 class Apartado(
@@ -143,16 +144,18 @@ fun AjustesPanel(
     val filas = sec.rows.filter { it.activo }
     val exacta = filas.firstOrNull { it.key == estado.fila }
     val fila = exacta ?: filas.firstOrNull()
+    val abierta = estado.zona == EstadoAjustes.Zona.Opciones && exacta != null
+    val opciones = if (abierta) exacta!!.opciones() else emptyList()
     // La fila puede quedarse sin opciones, o el apartado sin filas, mientras se mira.
     val zona = when {
         fila == null -> EstadoAjustes.Zona.Menu
         // Si la fila abierta desaparece, el panel se cierra: no debe pasar a otra.
-        estado.zona == EstadoAjustes.Zona.Opciones && (exacta == null || fila.options.isEmpty()) -> EstadoAjustes.Zona.Filas
+        estado.zona == EstadoAjustes.Zona.Opciones && opciones.isEmpty() -> EstadoAjustes.Zona.Filas
         else -> estado.zona
     }
     LaunchedEffect(zona) { if (estado.zona != zona) estado.zona = zona }
-    val opcion = estado.opcion.coerceIn(0, maxOf(0, (fila?.options?.size ?: 1) - 1))
-    val rejilla = fila?.options?.firstOrNull()?.color != null
+    val opcion = estado.opcion.coerceIn(0, maxOf(0, opciones.size - 1))
+    val rejilla = opciones.firstOrNull()?.color != null
 
     fun mover(dx: Int, dy: Int) {
         when (zona) {
@@ -168,7 +171,7 @@ fun AjustesPanel(
                 else if (dx < 0) estado.zona = EstadoAjustes.Zona.Menu
             }
             EstadoAjustes.Zona.Opciones -> {
-                val n = fila!!.options.size
+                val n = opciones.size
                 if (rejilla) {
                     val x = opcion % COLS + dx
                     val to = opcion + dx + dy * COLS
@@ -184,16 +187,17 @@ fun AjustesPanel(
             EstadoAjustes.Zona.Menu -> mover(1, 0)
             EstadoAjustes.Zona.Filas -> {
                 estado.fila = fila!!.key
-                if (fila.options.isEmpty()) fila.onClick?.invoke()
+                val suyas = fila.opciones()
+                if (suyas.isEmpty()) fila.onClick?.invoke()
                 else {
-                    estado.opcion = maxOf(0, fila.options.indexOfFirst { it.selected })
+                    estado.opcion = maxOf(0, suyas.indexOfFirst { it.selected })
                     estado.zona = EstadoAjustes.Zona.Opciones
                 }
             }
             EstadoAjustes.Zona.Opciones -> {
-                val o = fila!!.options[opcion]
+                val o = opciones[opcion]
                 o.onPick()
-                if (!fila.multi && !o.sigue) estado.zona = EstadoAjustes.Zona.Filas
+                if (!fila!!.multi && !o.sigue) estado.zona = EstadoAjustes.Zona.Filas
             }
         }
     }
@@ -243,13 +247,17 @@ fun AjustesPanel(
                 Text(sec.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, top = 5.dp, bottom = 20.dp))
                 if (sec.top != null) Box(Modifier.padding(start = 16.dp, bottom = 14.dp)) { sec.top.invoke() }
                 androidx.compose.runtime.key(sec.key) {
-                    Desplazable(
-                        ver = if (zona == EstadoAjustes.Zona.Menu) null else fila?.key,
-                        primera = filas.firstOrNull()?.key, ultima = filas.lastOrNull()?.key, modifier = Modifier.weight(1f),
-                    ) { medir ->
-                        sec.rows.forEach { r -> Fila(r, r === fila && estado.foco && zona != EstadoAjustes.Zona.Menu, acento, medir(r.key)) }
-                        if (sec.bottom != null) Box(Modifier.padding(start = 16.dp, top = 18.dp)) { sec.bottom.invoke() }
-                        Box(Modifier.height(28.dp))
+                    val sitio = if (zona == EstadoAjustes.Zona.Menu || fila == null || fila === filas.first()) 0 else sec.rows.indexOf(fila)
+                    val marcada = if (estado.foco && zona != EstadoAjustes.Zona.Menu) fila else null
+                    Lista(sitio, alFinal = sitio > 0 && fila === filas.last(), total = sec.rows.size, modifier = Modifier.weight(1f)) {
+                        items(sec.rows.size) { i ->
+                            val r = sec.rows[i]
+                            Fila(r.title, r.value, r.detail, r.alerta, r.progreso, r.muestra, r.activo, r === marcada, acento)
+                        }
+                        item {
+                            if (sec.bottom != null) Box(Modifier.padding(start = 16.dp, top = 18.dp)) { sec.bottom.invoke() }
+                            Box(Modifier.height(28.dp))
+                        }
                     }
                 }
             }
@@ -258,12 +266,13 @@ fun AjustesPanel(
             Column(
                 Modifier.align(Alignment.CenterEnd).width(390.dp).fillMaxHeight().background(Color(0xFF141418)).padding(start = 28.dp, end = 28.dp, top = 44.dp),
             ) {
-                Text(fila!!.panel.ifBlank { fila.title }, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 18.dp))
-                if (rejilla) Colores(fila.options, opcion)
-                else Desplazable(ver = "$opcion", primera = "0", ultima = "${fila.options.lastIndex}", modifier = Modifier.weight(1f)) { medir ->
-                    fila.options.forEachIndexed { i, o ->
+                Text(fila!!.panel?.invoke() ?: fila.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 18.dp))
+                if (rejilla) Colores(opciones, opcion)
+                else Lista(opcion, alFinal = opcion > 0 && opcion == opciones.lastIndex, total = opciones.size, modifier = Modifier.weight(1f)) {
+                    items(opciones.size) { i ->
+                        val o = opciones[i]
                         Row(
-                            medir("$i").fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (i == opcion) Resalte else Color.Transparent).padding(horizontal = 14.dp),
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (i == opcion) Resalte else Color.Transparent).padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             o.muestra?.invoke()
@@ -282,26 +291,30 @@ fun AjustesPanel(
 }
 
 @Composable
-private fun Fila(r: Ajuste, foco: Boolean, acento: Color, modifier: Modifier) {
+private fun Fila(
+    // Datos sueltos y no el Ajuste, que se crea de nuevo cada vez: así solo se redibuja la fila que cambia.
+    title: String, value: String, detail: String, alerta: Boolean, progreso: Float?, muestra: (@Composable () -> Unit)?, activo: Boolean,
+    foco: Boolean, acento: Color,
+) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(8.dp)).background(if (foco) Resalte else Color.Transparent)
+        Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(8.dp)).background(if (foco) Resalte else Color.Transparent)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(r.title, color = if (r.activo) Color.White else Tenue, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (r.detail.isNotBlank()) Text(r.detail, color = if (r.alerta) Color(0xFFFF8A80) else Tenue, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (r.progreso != null) Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
-                Box(Modifier.fillMaxWidth(r.progreso.coerceIn(0f, 1f)).fillMaxHeight().background(acento))
+            Text(title, color = if (activo) Color.White else Tenue, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, color = if (alerta) Color(0xFFFF8A80) else Tenue, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (progreso != null) Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
+                Box(Modifier.fillMaxWidth(progreso.coerceIn(0f, 1f)).fillMaxHeight().background(acento))
             }
         }
-        if (r.muestra != null || r.value.isNotBlank()) Row(
+        if (muestra != null || value.isNotBlank()) Row(
             Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
         ) {
-            r.muestra?.invoke()
-            Text(r.value, color = if (foco) acento else Tenue, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            muestra?.invoke()
+            Text(value, color = if (foco) acento else Tenue, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (r.activo) Text("›", color = if (foco) Color.White else Color(0x66FFFFFF), fontSize = 20.sp)
+        if (activo) Text("›", color = if (foco) Color.White else Color(0x66FFFFFF), fontSize = 20.sp)
     }
 }
 
@@ -327,38 +340,28 @@ private fun Colores(options: List<Opcion>, at: Int) {
 }
 
 /**
- * Columna que se mueve lo justo para que se vea [ver]. No usa el desplazamiento de Compose
- * porque en una tele lleva lo elegido al 30 % de la pantalla aunque ya se vea entero.
+ * Lista que se mueve lo justo para que se vea la fila [ver]. El foco no está en las filas porque en una
+ * tele Compose lleva lo enfocado al 30 % de la pantalla aunque ya se vea entero. Solo crea las filas que
+ * se ven: con cientos, hacerlas todas dejaba el mando sin respuesta en el Fire Stick.
  */
 @Composable
-private fun Desplazable(ver: String?, primera: String?, ultima: String?, modifier: Modifier, content: @Composable (medir: (String) -> Modifier) -> Unit) {
-    val sitios = remember { mutableStateMapOf<String, Pair<Float, Float>>() }
-    var alto by remember { mutableIntStateOf(0) }
-    var total by remember { mutableIntStateOf(0) }
-    var y by remember { mutableStateOf(0f) }
-    val max = (total - alto).coerceAtLeast(0).toFloat()
-    val sitio = sitios[ver]
-    LaunchedEffect(ver, sitio, max) {
-        y = when {
-            ver == null || ver == primera -> 0f
-            ver == ultima -> max
-            sitio == null -> y
-            else -> {
-                // Deja ver también un trozo de la fila siguiente.
-                val margen = sitio.second * 0.8f
-                y.coerceIn((sitio.first + sitio.second + margen - alto).coerceAtLeast(0f), maxOf(sitio.first - margen, (sitio.first + sitio.second + margen - alto).coerceAtLeast(0f)))
-            }
-        }.coerceIn(0f, max)
-    }
-    val suave by animateFloatAsState(y, label = "ajustes")
-    Box(modifier.fillMaxWidth().clipToBounds().onSizeChanged { alto = it.height }) {
-        Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { total = it.height }.graphicsLayer { translationY = -suave }) {
-            content { k ->
-                Modifier.onGloballyPositioned {
-                    val s = it.positionInParent().y to it.size.height.toFloat()
-                    if (sitios[k] != s) sitios[k] = s
-                }
-            }
+private fun Lista(ver: Int, alFinal: Boolean, total: Int, modifier: Modifier, filas: LazyListScope.() -> Unit) {
+    val lista = rememberLazyListState((ver - 3).coerceAtLeast(0))
+    LaunchedEffect(ver, alFinal, total) {
+        snapshotFlow { lista.layoutInfo.viewportSize.height }.first { it > 0 }
+        fun sitio() = lista.layoutInfo.visibleItemsInfo.firstOrNull { it.index == ver }
+        if (ver == 0) { lista.animateScrollToItem(0); return@LaunchedEffect }
+        if (sitio() == null) lista.scrollToItem((ver - 3).coerceAtLeast(0))
+        val fila = sitio() ?: return@LaunchedEffect
+        val alto = lista.layoutInfo.viewportSize.height
+        // Deja ver también un trozo de la fila siguiente.
+        val margen = fila.size * 0.8f
+        val sobra = fila.offset + fila.size + margen - alto
+        when {
+            alFinal -> lista.animateScrollBy(alto.toFloat())
+            sobra > 0 -> lista.animateScrollBy(sobra)
+            fila.offset - margen < 0 -> lista.animateScrollBy(fila.offset - margen)
         }
     }
+    LazyColumn(modifier.fillMaxWidth(), lista, userScrollEnabled = false, content = filas)
 }

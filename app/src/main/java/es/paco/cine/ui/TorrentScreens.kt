@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import es.paco.cine.data.NameParser
 import es.paco.cine.data.TorrentItem
 import es.paco.cine.data.TorrentManager
 import es.paco.cine.data.TorrentVideo
+import kotlinx.coroutines.delay
 
 /** Pregunta antes de algo que no se puede deshacer. El foco empieza en Cancelar. */
 @Composable
@@ -82,12 +84,21 @@ private fun DestDialog(name: String, dirs: Map<String, String>, onPick: (String)
 
 private class Ask(val title: String, val text: String, val action: String, val no: String = "Cancelar", val run: () -> Unit)
 
+/** Cada cambio en la lista se escribe en disco; con una serie entera son muchos, y no deben parar el mando. */
+private fun fondo(f: () -> Unit) { kotlin.concurrent.thread { runCatching(f) } }
+
+/** Aparte, para que mover el mando no rehaga la pantalla entera. */
+@Composable
+private fun Atras(sitio: EstadoTorrents) =
+    BackHandler(enabled = sitio.panel.foco && sitio.panel.zona != EstadoAjustes.Zona.Menu) { sitio.atras() }
+
 /** KITTV → Torrents. La lista está en TorrentsPanel.kt; aquí, lo que necesita de la app y las preguntas. */
 @Composable
 fun TorrentsContent(vm: AppViewModel) {
     val ctx = LocalContext.current
     val state by vm.torrents.state.collectAsState()
-    val live by vm.torrents.live.collectAsState()
+    // Con varias descargas cambia muchas veces por segundo; basta con pintarlo un par de veces.
+    val live by produceState(vm.torrents.live.value) { vm.torrents.live.collect { value = it; delay(500) } }
     val prog by vm.progress.collectAsState()
     val cfg by vm.config.collectAsState()
     val saves = cfg.torrentSave && cfg.host.isNotBlank()
@@ -101,7 +112,7 @@ fun TorrentsContent(vm: AppViewModel) {
         onDispose { vm.phoneServer.stop() }
     }
     val sitio = vm.torrentsSitio
-    BackHandler(enabled = sitio.panel.foco && sitio.panel.zona != EstadoAjustes.Zona.Menu) { sitio.atras() }
+    Atras(sitio)
 
     var unsure by remember { mutableStateOf<Pair<TorrentItem, () -> Unit>?>(null) }
     // Antes de guardar nada tiene que estar claro si va a Películas o a Series.
@@ -117,10 +128,10 @@ fun TorrentsContent(vm: AppViewModel) {
         override fun ver(t: TorrentItem, v: TorrentVideo) {
             if (TorrentManager.key(t.id, v.path) in state.saved) vm.playTorrent(ctx, t, v) else decided(t) { vm.playTorrent(ctx, t, v) }
         }
-        override fun descargar(t: TorrentItem, keys: List<String>) = decided(t) { keys.forEach { vm.torrents.enqueue(it) } }
-        override fun pausar(keys: List<String>, pausa: Boolean) = keys.forEach { vm.torrents.setPaused(it, pausa) }
-        override fun reintentar(keys: List<String>) = keys.forEach { vm.torrents.retry(it) }
-        override fun primero(keys: List<String>) = keys.reversed().forEach { vm.torrents.moveFirst(it) }
+        override fun descargar(t: TorrentItem, keys: List<String>) = decided(t) { fondo { keys.forEach { vm.torrents.enqueue(it) } } }
+        override fun pausar(keys: List<String>, pausa: Boolean) = fondo { keys.forEach { vm.torrents.setPaused(it, pausa) } }
+        override fun reintentar(keys: List<String>) = fondo { keys.forEach { vm.torrents.retry(it) } }
+        override fun primero(keys: List<String>) = fondo { keys.reversed().forEach { vm.torrents.moveFirst(it) } }
         override fun cancelar(t: TorrentItem, key: String) {
             ask = Ask("¿Cancelar la descarga?", NameParser.printable(key.substringAfterLast('/')) + "\n\nSe perderá lo que ya se haya bajado.", "Cancelar la descarga", "Volver") { vm.torrents.cancel(key) }
         }
@@ -150,7 +161,7 @@ fun TorrentsContent(vm: AppViewModel) {
             ) { vm.clearFinishedTorrents() }
         }
     }
-    val fuentes = es.paco.cine.data.TorrentSearch.sources(cfg).size
+    val fuentes = remember(cfg) { es.paco.cine.data.TorrentSearch.sources(cfg).size }
     val anadir = Apartado("anadir", "Añadir", listOf(
         Ajuste("Catálogo", detail = "Cine y series de dominio público, con carátulas", onClick = { vm.navigate(Screen.Catalog) }),
         Ajuste("Buscar torrents", onClick = { vm.navigate(Screen.TorrentSearch) }),
