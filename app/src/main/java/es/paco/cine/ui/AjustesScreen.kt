@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import es.paco.cine.BuildConfig
 import es.paco.cine.data.Drive
+import es.paco.cine.data.Panel
 import es.paco.cine.data.ServerConfig
 import es.paco.cine.data.TorrentSearch
 import es.paco.cine.player.RadioWaves
@@ -107,6 +108,7 @@ fun SettingsScreen(vm: AppViewModel) {
             )))
             if (!cfg.clockFixed) add(una("Cambia cada", cfg.clockMinutes, listOf(1, 5, 15, 60).map { it to if (it == 60) "1 hora" else "$it min" }) { c, m -> c.copy(clockMinutes = m) })
             add(Ajuste("Pasar a otra foto", onClick = { FotosPortada.next() }))
+            add(Ajuste("Girar la foto", detail = "Un cuarto de vuelta. Se recuerda", onClick = { FotosPortada.turn(vm) }))
         }
     }, bottom = if (cfg.clockSource != "drive") null else ({
         ConQr(phoneUrl?.let { "$it/fotos" }, if (cfg.clockDrive.isBlank()) "Escanéalo con el móvil (misma wifi) y pega el enlace de la carpeta de Drive con tus fotos." else "Carpeta conectada. Para cambiarla, escanéalo con el móvil (misma wifi).")
@@ -115,6 +117,24 @@ fun SettingsScreen(vm: AppViewModel) {
     val salva = Apartado("salva", "Salvapantallas", buildList {
         add(una("Mostrar", cfg.screensaver, listOf("fotos" to "Fotos", "camaras" to "Cámaras", "ambas" to "Fotos y cámaras", "no" to "Desactivado")) { c, k -> c.copy(screensaver = k) })
         if (cfg.screensaver != "no") add(una("Se activa a los", cfg.screensaverMin, listOf(2, 5, 10, 15, 30).map { it to "$it min" }) { c, m -> c.copy(screensaverMin = m) })
+        val conFotos = cfg.screensaver == "fotos" || cfg.screensaver == "ambas"
+        if (conFotos) {
+            add(una("Fotos de", cfg.saverSource, listOf("drive" to "Google Drive", "album" to "Álbum", "kittv" to "Fondos de KITTV"), if (cfg.saverSource == "drive" && cfg.clockDrive.isBlank()) "Falta conectar la carpeta" else "Si una sale girada, púlsale ☰") { c, k -> c.copy(saverPhotos = k) })
+            add(una("Cambian cada", cfg.saverSeconds, listOf(10 to "10 segundos", 30 to "30 segundos", 60 to "1 minuto", 300 to "5 minutos", 900 to "15 minutos", 3600 to "1 hora")) { c, s -> c.copy(saverSeconds = s) })
+        }
+        // Va encima de las fotos: al activarlo, el salvapantallas pasa a enseñarlas.
+        add(una("Panel del día", cfg.saverPanel && conFotos, listOf(true to "Activado", false to "Desactivado"), "Encima de las fotos: citas, tiempo, compra…") { c, on ->
+            c.copy(saverPanel = on, screensaver = if (on && !conFotos) "fotos" else c.screensaver)
+        })
+        if (cfg.saverPanel && conFotos) add(Ajuste(
+            "Qué se muestra", Panel.parts.count { it.first !in cfg.panelHidden }.let { n -> if (n == Panel.parts.size) "Todo" else if (n == 0) "Solo la hora" else "$n de ${Panel.parts.size}" }, multi = true,
+            options = Panel.parts.map { (k, l) -> Opcion(l, k !in cfg.panelHidden) { set { c -> c.copy(panelHidden = if (k in c.panelHidden) c.panelHidden - k else c.panelHidden + k) } } },
+        ))
+    }, bottom = when {
+        cfg.screensaver != "fotos" && cfg.screensaver != "ambas" -> null
+        cfg.saverSource == "drive" && cfg.clockDrive.isBlank() -> ({ ConQr(phoneUrl?.let { "$it/fotos" }, "Escanéalo con el móvil (misma wifi) y pega el enlace de la carpeta de Drive con tus fotos.") })
+        cfg.saverPanel -> ({ ConQr(phoneUrl?.let { "$it/panel" }, "Para escribir la compra, los cumpleaños y los objetivos, y conectar el iPhone: escanéalo con el móvil (misma wifi).") })
+        else -> null
     })
 
     val n = cfg.vizWaves.coerceIn(3, 5)

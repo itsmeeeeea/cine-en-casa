@@ -59,6 +59,6 @@ fun AlbumThumb(p: Photo) {
             Box(Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Text("▶", color = Color.White, fontSize = 26.sp)
             }
-        } else AsyncImage(SmbImage(p.path), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else AsyncImage(fotoAlbum(p.path), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }

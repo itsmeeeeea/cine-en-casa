@@ -6,10 +6,11 @@ import java.net.Socket
 /**
  * Buzón de torrents: recibe los que manda la extensión de Chrome mientras KITTV esté abierto.
  *
- * Solo acepta torrents y solo con el código de esta tele en la cabecera X-KITTV. Una página web cualquiera
+ * También recibe los datos del panel del salvapantallas (/panel) que manda un atajo del iPhone.
+ * Solo acepta eso y solo con el código de esta tele en la cabecera X-KITTV. Una página web cualquiera
  * no puede usarlo: el navegador le pide permiso antes de mandar esa cabecera y aquí no se le da.
  */
-class TorrentInbox(private val code: () -> String, private val onAdd: (ByteArray) -> String, val port: Int = 8081) {
+class TorrentInbox(private val code: () -> String, private val onAdd: (ByteArray) -> String, private val onPanel: (String) -> String, val port: Int = 8081) {
     @Volatile private var server: ServerSocket? = null
 
     fun start() {
@@ -42,6 +43,7 @@ class TorrentInbox(private val code: () -> String, private val onAdd: (ByteArray
         val lines = head.lines()
         fun header(name: String) = lines.firstOrNull { it.startsWith("$name:", true) }?.substringAfter(':')?.trim().orEmpty()
         val length = header("content-length").toIntOrNull() ?: 0
+        val panel = lines[0].startsWith("POST /panel")
         val r = when {
             !lines[0].startsWith("POST ") -> "404 Not Found" to ""
             code().isBlank() || header("x-kittv") != code() -> {
@@ -50,8 +52,8 @@ class TorrentInbox(private val code: () -> String, private val onAdd: (ByteArray
                 "403 Forbidden" to "Ese no es el código de esta tele"
             }
             lines[0].startsWith("POST /ping") -> "200 OK" to "KITTV"
-            !lines[0].startsWith("POST /add") -> "404 Not Found" to ""
-            length !in 1..10_000_000 -> "400 Bad Request" to "El torrent está vacío o es demasiado grande"
+            !lines[0].startsWith("POST /add") && !panel -> "404 Not Found" to ""
+            length !in 1..(if (panel) 200_000 else 10_000_000) -> "400 Bad Request" to if (panel) "No ha llegado ningún dato" else "El torrent está vacío o es demasiado grande"
             else -> {
                 val body = ByteArray(length)
                 var read = 0
@@ -60,7 +62,7 @@ class TorrentInbox(private val code: () -> String, private val onAdd: (ByteArray
                     if (n < 0) return
                     read += n
                 }
-                runCatching { onAdd(body) }.fold({ "200 OK" to it }, { "400 Bad Request" to (it.message ?: "No se ha podido añadir") })
+                runCatching { if (panel) onPanel(String(body, Charsets.UTF_8)) else onAdd(body) }.fold({ "200 OK" to it }, { "400 Bad Request" to (it.message ?: "No se ha podido añadir") })
             }
         }
         val b = r.second.toByteArray()

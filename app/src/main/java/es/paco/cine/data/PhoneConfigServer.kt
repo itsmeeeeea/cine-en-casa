@@ -27,6 +27,8 @@ class PhoneConfigServer(
     @Volatile var onDrive: ((String) -> String)? = null
     /** Carpeta de Drive con las fotos de la portada (skin Reloj gigante). */
     @Volatile var onPhotos: ((String) -> String)? = null
+    /** Datos del panel del salvapantallas, en JSON (ver Panel.receive). */
+    @Volatile var onPanel: ((String) -> String)? = null
     /** Búsqueda escrita en el móvil, y dirección de una fuente nueva. */
     @Volatile var onSearch: ((String) -> String)? = null
     @Volatile var onSource: ((String) -> String)? = null
@@ -71,7 +73,7 @@ class PhoneConfigServer(
         val header = headerBytes.toString()
         val requestLine = header.lineSequence().firstOrNull().orEmpty()
         val length = Regex("(?i)content-length:\\s*(\\d+)").find(header)?.groupValues?.get(1)?.toInt() ?: 0
-        if (requestLine.substringAfter(' ').let { it.startsWith("/torrent") || it.startsWith("/fotos") }) { torrent(socket, input, requestLine, length); return }
+        if (requestLine.substringAfter(' ').let { it.startsWith("/torrent") || it.startsWith("/fotos") || it.startsWith("/panel") }) { torrent(socket, input, requestLine, length); return }
         var saved = false
         var calendar: Pair<Boolean, String>? = null
         if (requestLine.startsWith("POST") && length in 1..200_000) {
@@ -108,7 +110,7 @@ class PhoneConfigServer(
 
     /** /torrent: página para pegar un magnet o subir un .torrent; los envíos llegan en crudo. */
     private fun torrent(socket: Socket, input: java.io.InputStream, requestLine: String, length: Int) {
-        if (!requestLine.startsWith("POST")) { respond(socket, "200 OK", "text/html", if (requestLine.substringAfter(' ').startsWith("/fotos")) photosPage(current()) else torrentPage()); return }
+        if (!requestLine.startsWith("POST")) { respond(socket, "200 OK", "text/html", requestLine.substringAfter(' ').let { if (it.startsWith("/fotos")) photosPage(current()) else if (it.startsWith("/panel")) panelPage(current()) else torrentPage() }); return }
         val target = requestLine.split(' ')[1]
         val dest = Regex("dest=(movies|series)").find(target)?.groupValues?.get(1)
         val r = runCatching {
@@ -123,6 +125,7 @@ class PhoneConfigServer(
             val text by lazy { String(body, Charsets.UTF_8).trim() }
             when {
                 target.startsWith("/torrent/search") -> onSearch!!(text.take(200))
+                target.startsWith("/panel") -> onPanel!!(text)
                 target.startsWith("/fotos") -> onPhotos!!(text)
                 target.startsWith("/torrent/drive") -> onDrive!!(text)
                 target.startsWith("/torrent/source") -> onSource!!(text)
@@ -157,6 +160,52 @@ function send(b){if(!b){say('Falta pegar el enlace',0);return}say('Un momento…
 fetch('/fotos',{method:'POST',body:b}).then(function(x){return x.text().then(function(t){say(t,x.ok)})}).catch(function(){say('KITTV no contesta. Deja abierta la pantalla de Ajustes en la tele y vuelve a pulsar.',0)})}
 </script></body></html>
 """
+
+    /** /panel: lo que enseña el salvapantallas con panel, y cómo mandarlo solo desde el iPhone. */
+    private fun panelPage(c: ServerConfig): String {
+        val box = extensionCode?.invoke().orEmpty()
+        val url = "http://" + box.substringBefore('/') + ":8081/panel"
+        fun area(id: String, label: String, l: List<String>, hint: String) =
+            "<label for=\"$id\">$label</label><textarea id=\"$id\" rows=\"${(l.size + 1).coerceIn(4, 14)}\" placeholder=\"$hint\">${esc(l.joinToString("\n"))}</textarea>"
+        fun goal(k: String, label: String) = "<label for=\"meta_$k\">$label</label><input id=\"meta_$k\" inputmode=\"numeric\" value=\"${Panel.target(c, k)}\">"
+        fun send(what: String) = "<li>Añade <b>«Obtener contenido de URL»</b> con la dirección de arriba. En sus opciones: Método <b>POST</b>; en Cabeceras, <b>X-KITTV</b> con el código de arriba; Cuerpo <b>JSON</b>, $what</li>"
+        return """
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITTV · Panel del día</title>
+<style>body{font-family:system-ui,sans-serif;background:#000;color:#fff;margin:0;padding:20px;max-width:560px;line-height:1.45}
+label{display:block;margin:20px 0 6px;color:#bbb;font-size:14px}textarea,input{width:100%;box-sizing:border-box;padding:12px;font:16px system-ui,sans-serif;border-radius:8px;border:1px solid #444;background:#111;color:#fff}
+button{margin-top:20px;width:100%;padding:14px;font-size:17px;font-weight:600;border:0;border-radius:8px;background:#e50914;color:#fff}
+#r{position:sticky;bottom:12px;padding:12px;border-radius:8px;margin-top:20px;display:none}h2{margin-top:32px}small{color:#aaa}code{user-select:all;-webkit-user-select:all;font-size:17px;overflow-wrap:anywhere}li{margin:8px 0}</style></head><body>
+<h2>Panel del día</h2>
+${area("compra", "Lista de la compra (una cosa por línea)", c.panelBuy, "Leche&#10;Pan")}
+${area("fechas", "Cumpleaños y fechas señaladas (una por línea)", c.panelDates, "12/3 Ana&#10;25/6/1980 Luis")}
+<small>Día/mes y el nombre. Con el año, dice cuántos cumple. Los cumpleaños de tu calendario salen solos.</small>
+${area("objetivos", "Objetivos de ejercicio (uno por línea)", c.panelGoals, "Andar 30 minutos")}
+<h2>Objetivos del Apple Watch</h2><small>Se ven cuando el iPhone manda los datos del día.</small>
+${goal("pasos", "Pasos")}${goal("energia", "Energía en movimiento (kcal)")}${goal("minutos", "Minutos de ejercicio")}
+<button onclick="save()">Guardar</button>
+<div id="r" role="status"></div>
+<h2>Que el iPhone lo mande solo</h2>
+<p>Se hace una vez en la app Atajos. KITTV tiene que estar abierta en la tele cuando el iPhone lo mande, y el iPhone en esta wifi. Los nombres pueden cambiar un poco según la versión de iOS.</p>
+<p>Dirección:<br><code>${esc(url)}</code></p><p>Código:<br><code>${esc(box.substringAfter('/', ""))}</code></p>
+<h3>La compra, desde Recordatorios</h3>
+<ol><li>En Atajos crea uno nuevo y añade <b>«Buscar recordatorios»</b>: Lista es tu lista de la compra, y Completado es No.</li>
+${send("campo de texto <b>compra</b> con la variable Recordatorios.")}
+<li>Pulsa ▶ para probarlo y acepta los permisos.</li>
+<li>En Automatización crea una de <b>App</b>: Recordatorios, «Se cierra», «Ejecutar inmediatamente», y elige el atajo.</li></ol>
+<h3>El ejercicio, desde Salud</h3>
+<ol><li>Crea otro atajo con <b>«Buscar muestras de salud»</b>: Tipo <b>Pasos</b>, Fecha de inicio es hoy, y Fuente tu Apple Watch (si no, los pasos del móvil cuentan dos veces).</li>
+<li>Añade <b>«Calcular estadísticas»</b>: Suma.</li>
+<li>Repite los dos pasos con la energía activa y con los minutos de ejercicio, si los quieres ver.</li>
+${send("un campo de texto para cada suma: <b>pasos</b>, <b>energia</b> y <b>minutos</b>.")}
+<li>En Automatización crea una de <b>App</b> con una que abras a menudo, «Se abre», «Ejecutar inmediatamente». A una hora fija no vale: con el iPhone bloqueado, Salud no da los datos.</li></ol>
+<script>
+function say(t,ok){var r=document.getElementById('r');r.style.display='block';r.style.background=ok?'#1b5e20':'#7f1d1d';r.textContent=t}
+function save(){var o={};['compra','fechas','objetivos','meta_pasos','meta_energia','meta_minutos'].forEach(function(k){o[k]=document.getElementById(k).value});say('Un momento…',1);
+fetch('/panel',{method:'POST',body:JSON.stringify(o)}).then(function(x){return x.text().then(function(t){say(t,x.ok)})}).catch(function(){say('KITTV no contesta. Deja abierta la pantalla de Ajustes en la tele y vuelve a pulsar: lo que has escrito no se borra.',0)})}
+</script></body></html>
+"""
+    }
 
     private fun torrentPage(): String = """
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
