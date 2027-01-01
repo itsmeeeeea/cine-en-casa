@@ -29,7 +29,9 @@ import java.security.spec.PKCS8EncodedKeySpec
  */
 object Drive {
     const val PREFIX = "gdrive/"
-    private const val API = "https://www.googleapis.com/drive/v3"
+    /** Solo se cambia en las pruebas. */
+    @Volatile internal var google = "https://www.googleapis.com"
+    private val API get() = "$google/drive/v3"
     private val json = Json { ignoreUnknownKeys = true }
 
     fun isDrive(path: String) = path.startsWith(PREFIX)
@@ -180,8 +182,9 @@ object Drive {
 
     /** Cambia el contenido de un archivo que ya existe. Devuelve el MD5 de lo que ha quedado guardado. */
     fun replace(c: ServerConfig, id: String, data: ByteArray, mime: String): String {
-        val conn = URL("https://www.googleapis.com/upload/drive/v3/files/$id?uploadType=media&fields=md5Checksum&supportsAllDrives=true").openConnection() as HttpURLConnection
-        conn.requestMethod = "PATCH"
+        val conn = URL("$google/upload/drive/v3/files/$id?uploadType=media&fields=md5Checksum&supportsAllDrives=true").openConnection() as HttpURLConnection
+        // Fuera de Android, Java no conoce PATCH.
+        try { conn.requestMethod = "PATCH" } catch (e: java.net.ProtocolException) { conn.requestMethod = "POST"; conn.setRequestProperty("X-HTTP-Method-Override", "PATCH") }
         conn.doOutput = true
         conn.connectTimeout = 15_000
         conn.readTimeout = 120_000
