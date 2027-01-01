@@ -231,7 +231,9 @@ fun HomeScreen(vm: AppViewModel, listState: LazyListState) {
             AppViewModel.Tab.Camaras -> CamerasContent(vm)
         }
     }
-    LaunchedEffect(Unit) { if (vm.lastHomeFocus == null) runCatching { tabFocus.requestFocus() } }
+    // Torrents coge el foco él solo; las demás empiezan en las pestañas.
+    val propio = tab == AppViewModel.Tab.MiTv && sub == AppViewModel.SubTab.Torrents
+    LaunchedEffect(Unit) { if (vm.lastHomeFocus == null && !propio) runCatching { tabFocus.requestFocus() } }
 }
 
 @Composable
