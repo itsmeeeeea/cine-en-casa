@@ -44,7 +44,7 @@ class DriveTurn(private val context: Context, private val repo: Repository, priv
             // Esperar a que se deje de girar.
             delay(8_000)
             for (k in keys) withContext(NonCancellable + Dispatchers.IO) {
-                try { save(k) } catch (e: Throwable) { state.value = "No se ha podido guardar en Drive. Se volverá a intentar" }
+                try { save(k) } catch (e: Throwable) { android.util.Log.w("KITTV", "giro en Drive", e); state.value = "No se ha podido guardar en Drive (${e.message}). Se volverá a intentar" }
             }
         }
     }
@@ -87,7 +87,11 @@ class DriveTurn(private val context: Context, private val repo: Repository, priv
         try {
             f.writeBytes(jpeg)
             val before = ExifInterface(f).rotationDegrees
-            ExifInterface(f).apply { rotate(deg); saveAttributes() }
+            ExifInterface(f).apply {
+                // Sin orientación apuntada, rotate() no haría nada.
+                if (getAttributeInt(ExifInterface.TAG_ORIENTATION, 0) !in 1..8) resetOrientation()
+                rotate(deg); saveAttributes()
+            }
             val out = f.readBytes()
             // Nunca subir algo que no sea la misma foto girada.
             val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }

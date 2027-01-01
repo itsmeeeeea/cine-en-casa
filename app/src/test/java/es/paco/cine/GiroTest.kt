@@ -59,7 +59,7 @@ class GiroTest {
         fun espera(ms: Long, ok: () -> Boolean) { val t = System.currentTimeMillis(); while (!ok() && System.currentTimeMillis() - t < ms) { Shadows.shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(50) } }
         espera(60_000) { repo.config.value.photoTurn.size == 3 }
         espera(20_000) { false }
-        println("PASO quedan=${repo.config.value.photoTurn} guardadas=${repo.config.value.photoSaved.keys} saving=${repo.config.value.photoSaving} subidas=$puts permisos=$scopes dicho=$said estado=${DriveTurn.state.value}")
+        println("PASO estado=${DriveTurn.state.value}"); println("PASO quedan=${repo.config.value.photoTurn} guardadas=${repo.config.value.photoSaved.keys} saving=${repo.config.value.photoSaving} subidas=$puts permisos=$scopes dicho=$said estado=${DriveTurn.state.value}")
         assertEquals(mapOf("drive:solo" to 90, "drive:heic" to 180, "disco:My Family/x.jpg" to 270), repo.config.value.photoTurn)
         assertEquals(1, puts.size); assertTrue(puts[0].startsWith("a "))
         assertEquals(setOf("drive:a", "drive:corte"), repo.config.value.photoSaved.keys)
