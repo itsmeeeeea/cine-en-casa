@@ -46,14 +46,14 @@ object Drive {
 
     // ---------- Acceso (token de la cuenta de servicio) ----------
 
-    @Volatile private var token: String? = null
-    @Volatile private var tokenExp = 0L
-    @Volatile private var tokenFor = ""
+    private class Token(val text: String, val exp: Long, val key: String)
+    private val tokens = mutableMapOf<Boolean, Token>()
 
+    /** Permiso para leer; con [write], también para cambiar los archivos en los que la cuenta es editora. */
     @Synchronized
-    fun accessToken(c: ServerConfig): String {
+    fun accessToken(c: ServerConfig, write: Boolean = false): String {
         val now = System.currentTimeMillis() / 1000
-        if (token != null && tokenFor == c.driveSaJson && now < tokenExp - 120) return token!!
+        tokens[write]?.let { if (it.key == c.driveSaJson && now < it.exp - 120) return it.text }
         val sa = json.parseToJsonElement(c.driveSaJson).jsonObject
         val email = sa["client_email"]!!.jsonPrimitive.content
         val pem = sa["private_key"]!!.jsonPrimitive.content
@@ -61,7 +61,7 @@ object Drive {
         fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         val header = b64("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
         val claims = b64(
-            """{"iss":"$email","scope":"https://www.googleapis.com/auth/drive.readonly","aud":"$tokenUri","iat":$now,"exp":${now + 3600}}""".toByteArray(),
+            """{"iss":"$email","scope":"https://www.googleapis.com/auth/drive${if (write) "" else ".readonly"}","aud":"$tokenUri","iat":$now,"exp":${now + 3600}}""".toByteArray(),
         )
         val keyBytes = Base64.decode(
             pem.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").replace("\\s".toRegex(), ""),
@@ -84,10 +84,9 @@ object Drive {
         val body = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().use { it.readText() }
         if (conn.responseCode !in 200..299) error("Google no acepta la clave de Drive (${conn.responseCode})")
         val o = json.parseToJsonElement(body).jsonObject
-        token = o["access_token"]!!.jsonPrimitive.content
-        tokenExp = now + (o["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3600)
-        tokenFor = c.driveSaJson
-        return token!!
+        val t = Token(o["access_token"]!!.jsonPrimitive.content, now + (o["expires_in"]?.jsonPrimitive?.content?.toLongOrNull() ?: 3600), c.driveSaJson)
+        tokens[write] = t
+        return t.text
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -162,6 +161,41 @@ object Drive {
         if (code !in 200..299) error("Drive no deja leerlo ($code)")
         return conn.inputStream.use { it.readBytes() }
     }
+
+    class Info(val name: String, val mime: String, val md5: String, val canEdit: Boolean)
+
+    /** Datos de un archivo, o null si la cuenta no puede verlo. */
+    fun info(c: ServerConfig, id: String): Info? {
+        val conn = URL("$API/files/$id?fields=${enc("name,mimeType,md5Checksum,capabilities(canEdit)")}&supportsAllDrives=true").openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 30_000
+        conn.setRequestProperty("Authorization", "Bearer " + accessToken(c, write = true))
+        val code = conn.responseCode
+        if (code == 403 || code == 404) return null
+        if (code !in 200..299) throw java.io.IOException("Drive respondió $code")
+        val o = json.parseToJsonElement(conn.inputStream.bufferedReader().use { it.readText() }).jsonObject
+        fun s(k: String) = o[k]?.jsonPrimitive?.content.orEmpty()
+        return Info(s("name"), s("mimeType"), s("md5Checksum"), o["capabilities"]?.jsonObject?.get("canEdit")?.jsonPrimitive?.content == "true")
+    }
+
+    /** Cambia el contenido de un archivo que ya existe. Devuelve el MD5 de lo que ha quedado guardado. */
+    fun replace(c: ServerConfig, id: String, data: ByteArray, mime: String): String {
+        val conn = URL("https://www.googleapis.com/upload/drive/v3/files/$id?uploadType=media&fields=md5Checksum&supportsAllDrives=true").openConnection() as HttpURLConnection
+        conn.requestMethod = "PATCH"
+        conn.doOutput = true
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 120_000
+        conn.setFixedLengthStreamingMode(data.size)
+        conn.setRequestProperty("Authorization", "Bearer " + accessToken(c, write = true))
+        conn.setRequestProperty("Content-Type", mime)
+        conn.outputStream.use { it.write(data) }
+        val code = conn.responseCode
+        if (code !in 200..299) throw java.io.IOException("Drive respondió $code")
+        return json.parseToJsonElement(conn.inputStream.bufferedReader().use { it.readText() }).jsonObject["md5Checksum"]?.jsonPrimitive?.content.orEmpty()
+    }
+
+    /** Cómo se apunta una foto ("disco:ruta" o "drive:id"): las del Álbum que están en Drive, por su id. */
+    fun photoKey(key: String): String = if (key.startsWith("disco:")) ids[key.substringAfter(':')]?.let { "drive:$it" } ?: key else key
 
     /** Id de carpeta a partir de un enlace de Drive (o el id tal cual). */
     fun folderId(link: String): String? {

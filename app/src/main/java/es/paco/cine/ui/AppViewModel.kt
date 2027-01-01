@@ -339,7 +339,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun update(f: (ServerConfig) -> ServerConfig) = repo.saveConfig(f(config.value))
 
     /** Gira un cuarto de vuelta una foto ("disco:ruta" o "drive:id") y lo recuerda. Los fondos no se giran. */
-    fun turnPhoto(key: String, by: Int = 90) {
+    fun turnPhoto(photo: String, by: Int = 90) {
+        val key = es.paco.cine.data.Drive.photoKey(photo)
         if (!key.startsWith("disco:") && !key.startsWith("drive:")) return
         update { c ->
             val deg = ((c.photoTurn[key] ?: 0) + by + 360) % 360
@@ -487,6 +488,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         inbox.start()
         viewModelScope.launch(Dispatchers.IO) { repo.torrents.resumeAuto() }
         repo.driveInbox.start { _status.value = it }
+        viewModelScope.launch { es.paco.cine.data.DriveTurn(app, repo) { _status.value = it }.run() }
         es.paco.cine.InboxJob.schedule(app)
     }
 

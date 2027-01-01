@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil.request.ImageRequest
 import coil.size.Size
 import coil.transform.Transformation
+import es.paco.cine.data.Drive
 import es.paco.cine.data.Repository
 import es.paco.cine.data.SmbImage
 
@@ -26,8 +27,11 @@ private class Giro(private val deg: Int) : Transformation {
 fun fotoAlbum(path: String): Any {
     val ctx = LocalContext.current
     val cfg by remember { Repository.get(ctx) }.config.collectAsState()
-    val deg = cfg.photoTurn["disco:$path"] ?: 0
-    return remember(path, deg) {
-        if (deg == 0) SmbImage(path) else ImageRequest.Builder(ctx).data(SmbImage(path)).transformations(Giro(deg)).build()
+    val key = Drive.photoKey("disco:$path")
+    val deg = cfg.photoTurn[key] ?: 0
+    val version = cfg.photoSaved[key].orEmpty()
+    return remember(path, deg, version) {
+        val img = SmbImage(path, version)
+        if (deg == 0) img else ImageRequest.Builder(ctx).data(img).transformations(Giro(deg)).build()
     }
 }

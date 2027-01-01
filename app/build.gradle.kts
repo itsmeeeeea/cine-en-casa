@@ -75,6 +75,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Girar fotos sin recomprimirlas
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("org.videolan.android:libvlc-all:3.6.5")
     implementation("org.codelibs:jcifs:2.1.40")
     implementation("com.google.zxing:core:3.5.3")

@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 import okio.Buffer
 
 /** Una foto del disco de red, para mostrarla con Coil. */
-data class SmbImage(val path: String)
+data class SmbImage(val path: String, /** Cambia si el archivo ha cambiado, para no usar la copia guardada. */ val version: String = "")
 
 class SmbFetcher(private val context: Context, private val data: SmbImage) : Fetcher {
     override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
@@ -33,5 +33,5 @@ class SmbFetcher(private val context: Context, private val data: SmbImage) : Fet
 }
 
 class SmbImageKeyer : Keyer<SmbImage> {
-    override fun key(data: SmbImage, options: Options): String = "smb:" + data.path
+    override fun key(data: SmbImage, options: Options): String = "smb:" + data.path + data.version
 }

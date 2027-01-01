@@ -52,7 +52,7 @@ object FotosPortada {
     fun turn(vm: AppViewModel) = vm.turnPhoto(current)
 
     /** Se ha girado una foto en cualquier sitio de la app: si es la de la portada, se vuelve a preparar. */
-    fun turned(key: String) { if (key == current) skip.trySend(false) }
+    fun turned(key: String) { if (key == Drive.photoKey(current)) skip.trySend(false) }
 
     private val photo = Regex("(?i).*\\.(jpe?g|png|webp|heic|heif)$")
 
@@ -108,7 +108,7 @@ object FotosPortada {
         var turned = false
         // De vez en cuando se vuelve a mirar la carpeta de Drive, por si hay fotos nuevas.
         while (cfg.clockSource != "drive" || System.currentTimeMillis() - since < 30 * 60_000L) {
-            var ok = want == current && fondo.value != null && cutNow == cfg.clockCut && turnNow == (vm.config.value.photoTurn[want] ?: 0)
+            var ok = want == current && fondo.value != null && cutNow == cfg.clockCut && turnNow == giro(ctx, want)
             var tries = 0
             // Las que no se pueden abrir, y las verticales si van cambiando solas, se saltan.
             while (!ok && tries < TRIES) {
@@ -156,7 +156,7 @@ object FotosPortada {
         try { load(ctx, key, Size(W, W * 3 / 2)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
     }
 
-    private fun giro(ctx: Context, key: String) = Repository.get(ctx).config.value.photoTurn[key] ?: 0
+    private fun giro(ctx: Context, key: String) = Repository.get(ctx).config.value.photoTurn[Drive.photoKey(key)] ?: 0
 
     /** La foto, ya derecha si se giró a mano. (La orientación que guarda la propia foto la aplica Coil.) */
     private suspend fun load(ctx: Context, key: String, box: Size = Size(Dimension(W), Dimension.Undefined)): Bitmap? {
@@ -170,8 +170,12 @@ object FotosPortada {
         return when (key.substringBefore(':')) {
             "kittv" -> BitmapFactory.decodeResource(ctx.resources, (Look.backgrounds[id] ?: Look.backgrounds.values.first()).second, BitmapFactory.Options().apply { inScaled = false })
             "disco" -> decode(ctx, SmbImage(id), size)
-            // Drive la da ya reducida, y en JPEG aunque sea de iPhone (HEIC). Si no, la original.
-            else -> decode(ctx, "https://drive.google.com/thumbnail?id=$id&sz=w$W", size)
+            // Drive la da ya reducida, y en JPEG aunque sea de iPhone (HEIC). Si no, la original. De las que
+            // se han guardado giradas, siempre la original: la reducida puede seguir siendo la de antes.
+            else -> Repository.get(ctx).config.value.takeIf { key in it.photoSaved }?.let { c ->
+                withContext(Dispatchers.IO) { runCatching { Drive.read(c, DriveInbox.Entry(id, "", false, false, 0, 0)) }.getOrNull() }
+            }?.let { decode(ctx, ByteBuffer.wrap(it), size) }
+                ?: decode(ctx, "https://drive.google.com/thumbnail?id=$id&sz=w$W", size)
                 ?: withContext(Dispatchers.IO) { runCatching { DrivePublic().read(DriveInbox.Entry(id, "", false, false, 0, 0)) }.getOrNull() }?.let { decode(ctx, ByteBuffer.wrap(it), size) }
         }
     }

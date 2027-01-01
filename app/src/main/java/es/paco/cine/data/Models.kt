@@ -124,6 +124,9 @@ data class ServerConfig(
     val accent: String = "amarillo",
     /** Fotos giradas a mano: origen y foto ("disco:ruta", "drive:id") → grados hacia la derecha. */
     val photoTurn: Map<String, Int> = emptyMap(),
+    /** Las que ya están giradas en Drive (con su MD5), y la que se está subiendo ("grados:MD5"). Ver DriveTurn. */
+    val photoSaved: Map<String, String> = emptyMap(),
+    val photoSaving: Map<String, String> = emptyMap(),
     // Salvapantallas: "fotos", "camaras" o "ambas"; "no" lo desactiva
     val screensaver: String = "fotos",
     val screensaverMin: Int = 5,

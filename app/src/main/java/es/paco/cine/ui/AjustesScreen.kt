@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import es.paco.cine.BuildConfig
 import es.paco.cine.data.Drive
+import es.paco.cine.data.DriveTurn
 import es.paco.cine.data.Panel
 import es.paco.cine.data.ServerConfig
 import es.paco.cine.data.TorrentSearch
@@ -68,6 +69,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val calendar by vm.calendarState.collectAsState()
     val driveBox by vm.driveBoxState.collectAsState()
     val fotos by FotosPortada.state.collectAsState()
+    val giros by DriveTurn.state.collectAsState()
     val phoneUrl = remember { vm.phoneServer.address() }
     var dirs by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     LaunchedEffect(cfg.host, cfg.shares, cfg.movieDirs, cfg.seriesDirs, cfg.albumDirs, cfg.torrentDirs) { dirs = vm.sectionDirs() }
@@ -122,6 +124,7 @@ fun SettingsScreen(vm: AppViewModel) {
             add(una("Fotos de", cfg.saverSource, listOf("drive" to "Google Drive", "album" to "Álbum", "kittv" to "Fondos de KITTV"), if (cfg.saverSource == "drive" && cfg.clockDrive.isBlank()) "Falta conectar la carpeta" else "Si una sale girada, púlsale ☰") { c, k -> c.copy(saverPhotos = k) })
             add(una("Cambian cada", cfg.saverSeconds, listOf(10 to "10 segundos", 30 to "30 segundos", 60 to "1 minuto", 300 to "5 minutos", 900 to "15 minutos", 3600 to "1 hora")) { c, s -> c.copy(saverSeconds = s) })
         }
+        if (conFotos && giros.isNotEmpty()) add(Ajuste("Fotos giradas", detail = giros))
         // Va encima de las fotos: al activarlo, el salvapantallas pasa a enseñarlas.
         add(una("Panel del día", cfg.saverPanel && conFotos, listOf(true to "Activado", false to "Desactivado"), "Encima de las fotos: citas, tiempo, compra…") { c, on ->
             c.copy(saverPanel = on, screensaver = if (on && !conFotos) "fotos" else c.screensaver)

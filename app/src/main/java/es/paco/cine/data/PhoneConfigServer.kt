@@ -153,6 +153,8 @@ ${if (c.clockDrive.isBlank()) "" else "<p>✓ Carpeta conectada. Las fotos nueva
 <button onclick="send(document.getElementById('u').value.trim())">Conectar carpeta</button>
 ${if (c.clockDrive.isBlank()) "" else "<button style=\"background:#333\" onclick=\"send('quitar')\">Quitar carpeta</button>"}
 <div id="r" role="status"></div>
+<h3>Guardar en Drive las fotos que gires</h3>
+${Drive.serviceEmail(c)?.let { "<p>Comparte también la carpeta con este correo, como <b>editor</b>: <b style=\"user-select:all;-webkit-user-select:all;overflow-wrap:anywhere\">${esc(it)}</b></p><p>Al girar una foto en la tele, la girada sustituye a la original. Drive guarda la anterior 30 días. Solo con fotos JPEG.</p>" } ?: "<p>Falta la cuenta de Google de KITTV: se pone en <a href=\"/#drive\" style=\"color:#9ad\">Ajustes, Google Drive</a>. Mientras, KITTV recuerda el giro, pero la foto de Drive no cambia.</p>"}
 <p>Quedan mejor las fotos horizontales con cielo en la parte de arriba: el reloj se mete detrás del paisaje. Quien tenga el enlace puede ver las fotos, así que no pongas ahí las familiares.</p>
 <script>
 function say(t,ok){var r=document.getElementById('r');r.style.display='block';r.style.background=ok?'#1b5e20':'#7f1d1d';r.textContent=t}
