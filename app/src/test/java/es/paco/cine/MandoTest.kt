@@ -43,6 +43,9 @@ class MandoTest {
         sc = ActivityScenario.launch(MainActivity::class.java)
         sc.onActivity { act = it; vm = ViewModelProvider(it)[AppViewModel::class.java] }
         calma()
+        // Estado compartido entre pruebas: asegurar la skin que se pide.
+        ir { es.paco.cine.ui.skin.Skins.current = skin }
+        println("PASO skin: cfg=${vm.config.value.skin} real=${es.paco.cine.ui.skin.Skins.current}")
     }
     @After fun cerrar() { runCatching { sc.close() } }
 
@@ -169,8 +172,8 @@ class MandoTest {
     @Test fun m_portada_clasica() {
         abrir("clasico")
         ir { vm.repo.updateProgress(movies[3].path, 20 * 60_000L, 100 * 60_000L) }
-        repeat(6) { tecla(D); println("PASO m abajo: ${foco()} last=${vm.lastHomeFocus}") }
-        repeat(3) { tecla(R) }; val a = foco(); println("PASO m elegida: $a last=${vm.lastHomeFocus}")
+        repeat(5) { tecla(D); println("PASO m abajo: ${foco()} last=${vm.lastHomeFocus}") }
+        tecla(U); repeat(3) { tecla(R) }; val a = foco(); println("PASO m elegida: $a last=${vm.lastHomeFocus}")
         tecla(OK); println("PASO m ${vm.stack.value.last()} ${foco()}"); tecla(B)
         println("PASO m vuelta: ${foco()} last=${vm.lastHomeFocus}")
         println("PASO m textos: " + rule.onAllNodes(SemanticsMatcher("t") { true }, useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }.joinToString("/").take(600))
