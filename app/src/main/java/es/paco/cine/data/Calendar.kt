@@ -22,7 +22,7 @@ class CalendarException(message: String) : Exception(message)
 
 object CalendarService {
     /** Eventos en curso o que empiezan de hoy a [days] días vista. Lanza [CalendarException] si no se puede leer. */
-    fun upcoming(url: String, days: Long = 3): List<CalEvent> {
+    fun upcoming(url: String, days: Long = 3, max: Int = 50): List<CalEvent> {
         val fixed = url.trim().replaceFirst(Regex("^webcals?://", RegexOption.IGNORE_CASE), "https://")
         if (!fixed.startsWith("http", ignoreCase = true)) throw CalendarException("El enlace no es una dirección web")
         val conn = try {
@@ -37,7 +37,7 @@ object CalendarService {
             val code = conn.responseCode
             if (code in 500..599) throw CalendarException("El calendario no contesta ahora mismo")
             if (code !in 200..299) throw CalendarException("El enlace no funciona: cópialo otra vez")
-            return conn.inputStream.bufferedReader().use { parse(it, LocalDateTime.now(), days) }
+            return conn.inputStream.bufferedReader().use { parse(it, LocalDateTime.now(), days, max) }
         } catch (e: CalendarException) {
             throw e
         } catch (e: java.io.IOException) {
@@ -59,7 +59,7 @@ object CalendarService {
         val extra = mutableListOf<Date>(); val except = mutableListOf<Date>()
     }
 
-    fun parse(reader: BufferedReader, now: LocalDateTime, days: Long = 3): List<CalEvent> {
+    fun parse(reader: BufferedReader, now: LocalDateTime, days: Long = 3, max: Int = 50): List<CalEvent> {
         val raws = mutableListOf<Raw>()
         var isCalendar = false
         var ev: Raw? = null
@@ -99,7 +99,7 @@ object CalendarService {
                 out += CalEvent(r.title.ifBlank { "Evento sin título" }, s, s.plus(seen), first.allDay, r.location)
             }
         }
-        return out.distinct().sortedWith(compareBy({ it.start }, { it.title })).take(50)
+        return out.distinct().sortedWith(compareBy({ it.start }, { it.title })).take(max)
     }
 
     /** Une las líneas partidas (las que siguen empiezan por espacio) sin cargar el archivo entero. */

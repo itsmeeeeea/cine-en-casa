@@ -92,7 +92,10 @@ object LocationService {
 
 // ---------------------------------------------------------------- Tiempo
 
-data class Weather(val temp: Int, val code: Int, val max: Int?, val min: Int?) {
+/** El tiempo de un día de los siguientes. */
+data class DayWeather(val day: java.time.LocalDate, val code: Int, val max: Int, val min: Int)
+
+data class Weather(val temp: Int, val code: Int, val max: Int?, val min: Int?, val next: List<DayWeather> = emptyList()) {
     val description: String get() = when (code) {
         0 -> "Despejado"; 1, 2 -> "Poco nuboso"; 3 -> "Nublado"; 45, 48 -> "Niebla"
         51, 53, 55, 56, 57 -> "Llovizna"; 61, 63, 65, 66, 67, 80, 81, 82 -> "Lluvia"
@@ -104,7 +107,7 @@ object WeatherService {
     fun get(lat: Double, lon: Double): Weather? {
         val j = httpGet(
             "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1",
+                "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=auto&forecast_days=4",
         )?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
         val cur = j.optJSONObject("current") ?: return null
         val daily = j.optJSONObject("daily")
@@ -113,6 +116,12 @@ object WeatherService {
             cur.optInt("weather_code", -1),
             daily?.optJSONArray("temperature_2m_max")?.optDouble(0)?.takeIf { !it.isNaN() }?.let { Math.round(it).toInt() },
             daily?.optJSONArray("temperature_2m_min")?.optDouble(0)?.takeIf { !it.isNaN() }?.let { Math.round(it).toInt() },
+            (1..3).mapNotNull { i ->
+                runCatching {
+                    fun n(k: String) = Math.round(daily!!.getJSONArray(k).getDouble(i)).toInt()
+                    DayWeather(java.time.LocalDate.parse(daily!!.getJSONArray("time").getString(i)), n("weather_code"), n("temperature_2m_max"), n("temperature_2m_min"))
+                }.getOrNull()
+            },
         )
     }
 }

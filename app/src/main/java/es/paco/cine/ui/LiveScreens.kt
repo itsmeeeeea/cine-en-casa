@@ -435,6 +435,8 @@ fun PhotoViewer(vm: AppViewModel, start: Int) {
             when (e.key) {
                 Key.DirectionRight -> { index = (index + 1) % photos.size; true }
                 Key.DirectionLeft -> { index = (index - 1 + photos.size) % photos.size; true }
+                Key.DirectionDown -> { if (!p.isVideo) vm.turnPhoto("disco:" + p.path); true }
+                Key.DirectionUp -> { if (!p.isVideo) vm.turnPhoto("disco:" + p.path, -90); true }
                 else -> false
             }
         },
@@ -443,10 +445,10 @@ fun PhotoViewer(vm: AppViewModel, start: Int) {
             if (p.isVideo) {
                 Text("▶  Vídeo · pulsa OK para verlo", color = Color.White, fontSize = 22.sp, modifier = Modifier.align(Alignment.Center))
             } else {
-                AsyncImage(SmbImage(p.path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                AsyncImage(fotoAlbum(p.path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             }
             Text(
-                "${index + 1} / ${photos.size}   ◀ ▶", color = Color.White, fontSize = 13.sp,
+                "${index + 1} / ${photos.size}   ◀ ▶" + if (p.isVideo) "" else "   ·   ▲ ▼ girar", color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x99000000)).padding(8.dp),
             )
         }
