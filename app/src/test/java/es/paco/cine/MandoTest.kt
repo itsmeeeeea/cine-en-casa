@@ -43,9 +43,16 @@ class MandoTest {
         sc = ActivityScenario.launch(MainActivity::class.java)
         sc.onActivity { act = it; vm = ViewModelProvider(it)[AppViewModel::class.java] }
         calma()
-        // Estado compartido entre pruebas: asegurar la skin que se pide.
-        ir { es.paco.cine.ui.skin.Skins.current = skin }
-        println("PASO skin: cfg=${vm.config.value.skin} real=${es.paco.cine.ui.skin.Skins.current}")
+        val archivo = File(app.filesDir, "config.json").readText().contains("reloj")
+        println("PASO skin pedida=$skin archivo=$archivo cfg=${vm.config.value.skin} repo=${System.identityHashCode(vm.repo)} prog=${vm.repo.progress.value.size}")
+        if (vm.config.value.skin != skin) {
+            // Sin repositorio nuevo: cambiar la skin y volver a abrir, para entrar en la portada de verdad.
+            ir { vm.saveConfig(vm.config.value.copy(skin = skin)) }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
+            sc.onActivity { act = it; vm = ViewModelProvider(it)[AppViewModel::class.java] }; calma()
+        }
+        assertEquals(skin, vm.config.value.skin); assertEquals(skin, es.paco.cine.ui.skin.Skins.current)
+        println("PASO skin real=${es.paco.cine.ui.skin.Skins.current} foco=${foco()}")
     }
     @After fun cerrar() { runCatching { sc.close() } }
 
@@ -100,6 +107,7 @@ class MandoTest {
     @Test fun d_buscar_y_volver() {
         abrir(); ir { vm.navigate(Screen.Search) }
         rule.onNode(isFocused()).performTextInput("Peli"); calma()
+        rule.waitUntil(5000) { rule.onAllNodes(hasText("Peli 7")).fetchSemanticsNodes().isNotEmpty() }
         tecla(D); tecla(R); val antes = foco(); println("PASO resultado: $antes")
         assertFalse(antes.orEmpty().startsWith("campo:"))
         tecla(OK); println("PASO ficha: ${foco()} ${vm.stack.value.last()}")
