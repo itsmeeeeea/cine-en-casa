@@ -345,6 +345,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val deg = ((c.photoTurn[key] ?: 0) + by + 360) % 360
             c.copy(photoTurn = if (deg == 0) c.photoTurn - key else c.photoTurn + (key to deg))
         }
+        es.paco.cine.ui.skin.reloj.FotosPortada.turned(key)
     }
     /** ☰ con el salvapantallas puesto: girar la foto que se ve. */
     val saverTurn = kotlinx.coroutines.channels.Channel<Unit>(4)

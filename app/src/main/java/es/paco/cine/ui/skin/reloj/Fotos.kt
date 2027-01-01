@@ -49,7 +49,10 @@ object FotosPortada {
     fun next() { skip.trySend(true) }
 
     /** Gira un cuarto de vuelta la que se ve. Se recuerda para siempre. */
-    fun turn(vm: AppViewModel) { vm.turnPhoto(current); skip.trySend(false) }
+    fun turn(vm: AppViewModel) = vm.turnPhoto(current)
+
+    /** Se ha girado una foto en cualquier sitio de la app: si es la de la portada, se vuelve a preparar. */
+    fun turned(key: String) { if (key == current) skip.trySend(false) }
 
     private val photo = Regex("(?i).*\\.(jpe?g|png|webp|heic|heif)$")
 
