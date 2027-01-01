@@ -73,7 +73,7 @@ fun PanelDia(d: DatosPanel, acento: Color, modifier: Modifier = Modifier) {
     val today = d.now.toLocalDate()
     Box(
         modifier.fillMaxSize()
-            .background(Brush.verticalGradient(0f to Color(0x99000000), 0.35f to Color(0x33000000), 0.6f to Color(0x66000000), 1f to Color(0xCC000000))),
+            .background(Brush.verticalGradient(0f to Color(0x99000000), 0.3f to Color(0x80000000), 0.45f to Color(0x33000000), 0.6f to Color(0x66000000), 1f to Color(0xCC000000))),
     ) {
         // Cada pocos minutos se mueve un poco, para que no se marque en la pantalla.
         val paso = d.now.minute / 3 % 4
