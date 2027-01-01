@@ -3,7 +3,6 @@ package es.paco.cine.ui
 import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,7 +38,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Salvapantallas. mode: "fotos", "camaras" o "ambas" (1 minuto de fotos y 1 minuto de cámaras).
- * Las fotos salen del Álbum, de la carpeta de Drive o de los fondos, y encima puede ir el panel
+ * Las fotos llenan la pantalla, y las verticales se recorren (ver Barrido.kt). Salen del Álbum, de la carpeta de Drive o de los fondos, y encima puede ir el panel
  * del día. ☰ gira la foto y cualquier otro botón del mando lo cierra (lo gestiona MainActivity).
  */
 @Composable
@@ -64,7 +62,7 @@ fun Screensaver(vm: AppViewModel, mode: String, launchCams: (List<Playable>, Lon
         while (true) { delay(60_000); launchCams(cams, 60_000); delay(60_000) }
     }
 
-    LaunchedEffect(usePhotos, cfg.saverSource, cfg.clockDrive, cfg.saverSeconds, panel, lib.photos.size) {
+    LaunchedEffect(usePhotos, cfg.saverSource, cfg.clockDrive, cfg.saverSeconds, lib.photos.size) {
         if (!usePhotos) return@LaunchedEffect
         while (true) {
             // Si su origen no tiene fotos o no contesta, las del Álbum y, si no, los fondos.
@@ -74,12 +72,10 @@ fun Screensaver(vm: AppViewModel, mode: String, launchCams: (List<Playable>, Lon
             val since = System.currentTimeMillis()
             for (key in list) {
                 val b = FotosPortada.abrir(ctx, key) ?: continue
-                // Con el panel llenan la pantalla: las verticales solo si no hay otras.
-                if (panel && b.height > b.width && list.size >= 4) continue
                 photo = b
                 shown++
                 // ☰ la gira, y vuelve a contar el tiempo.
-                while (withTimeoutOrNull(cfg.saverSeconds * 1000L) { vm.saverTurn.receive() } != null) {
+                while (withTimeoutOrNull(photo!!.let { Barrido.estancia(it.width, it.height, cfg.saverSeconds) }) { vm.saverTurn.receive() } != null) {
                     vm.turnPhoto(key)
                     FotosPortada.abrir(ctx, key)?.let { photo = it }
                 }
@@ -95,7 +91,7 @@ fun Screensaver(vm: AppViewModel, mode: String, launchCams: (List<Playable>, Lon
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (usePhotos) Crossfade(targetState = photo, animationSpec = tween(1500), label = "saver") { b ->
-            if (b != null) Image(remember(b) { b.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = if (panel) ContentScale.Crop else ContentScale.Fit)
+            if (b != null) FotoEntera(remember(b) { b.asImageBitmap() }, cfg.saverSeconds)
         } else AppBackground()
         if (panel) {
             val extras by vm.extras.collectAsState()

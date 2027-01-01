@@ -148,9 +148,9 @@ object FotosPortada {
         else -> vm.library.value.photos.filter { !it.isVideo }.map { "disco:" + it.path }
     }
 
-    /** Una foto entera, reducida para que quepa en la tele. Null si no se puede abrir. */
+    /** Una foto entera, al ancho de la tele. Las muy altas, algo más pequeñas para no gastar tanta memoria. Null si no se puede abrir. */
     suspend fun abrir(ctx: Context, key: String): Bitmap? = withContext(Dispatchers.Default) {
-        try { load(ctx, key, Size(W, H)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
+        try { load(ctx, key, Size(W, W * 3 / 2)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
     }
 
     private fun giro(ctx: Context, key: String) = Repository.get(ctx).config.value.photoTurn[key] ?: 0
