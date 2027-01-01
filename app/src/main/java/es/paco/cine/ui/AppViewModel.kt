@@ -61,6 +61,8 @@ data class Extras(
     val weather: es.paco.cine.data.Weather? = null,
     val warnings: List<es.paco.cine.data.Warning> = emptyList(),
     val events: List<es.paco.cine.data.CalEvent> = emptyList(),
+    /** Los próximos dos meses, para el panel del salvapantallas. */
+    val agenda: List<es.paco.cine.data.CalEvent> = emptyList(),
 )
 
 /** An entry in "Seguir viendo". */
@@ -140,6 +142,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun navigate(s: Screen) { _stack.value = _stack.value + s }
     /** Sitio del mando en Ajustes, para volver a él desde las pantallas que abre. */
     val ajustes = EstadoAjustes()
+    /** Sitio del mando en Torrents. */
+    val torrentsSitio = EstadoTorrents()
     /** Lo que la pantalla hace con Atrás antes de cerrarse; true si ya lo ha gastado. */
     var onBack: (() -> Boolean)? = null
 
@@ -246,9 +250,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Synchronized
     fun refreshCalendar(): Pair<Boolean, String>? {
         val url = config.value.icalUrl
-        if (url != calendarUrl) { calendarUrl = url; setEvents(emptyList()); _calendarState.value = null }
+        if (url != calendarUrl) { calendarUrl = url; setEvents(emptyList()); _extras.update { it.copy(agenda = emptyList()) }; _calendarState.value = null }
         if (url.isBlank()) return null
-        val r = runCatching { es.paco.cine.data.CalendarService.upcoming(url) }
+        val r = runCatching { es.paco.cine.data.CalendarService.upcoming(url, days = 60, max = 400) }.map { all ->
+            _extras.update { it.copy(agenda = all) }
+            val until = java.time.LocalDate.now().plusDays(4).atStartOfDay()
+            all.filter { it.start.isBefore(until) }.take(50)
+        }
         r.onSuccess { setEvents(it) }
         val state = r.fold(
             { true to "Calendario conectado: " + when (it.size) { 0 -> "sin eventos en los próximos 3 días"; 1 -> "1 evento próximo"; else -> "${it.size} eventos próximos" } },
@@ -330,6 +338,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Cambia un ajuste de una pulsación. */
     fun update(f: (ServerConfig) -> ServerConfig) = repo.saveConfig(f(config.value))
 
+    /** Gira un cuarto de vuelta una foto ("disco:ruta" o "drive:id") y lo recuerda. Los fondos no se giran. */
+    fun turnPhoto(key: String, by: Int = 90) {
+        if (!key.startsWith("disco:") && !key.startsWith("drive:")) return
+        update { c ->
+            val deg = ((c.photoTurn[key] ?: 0) + by + 360) % 360
+            c.copy(photoTurn = if (deg == 0) c.photoTurn - key else c.photoTurn + (key to deg))
+        }
+    }
+    /** ☰ con el salvapantallas puesto: girar la foto que se ve. */
+    val saverTurn = kotlinx.coroutines.channels.Channel<Unit>(4)
+
     /** Título escrito desde el móvil en "Corregir" (título, año). */
     private val _phoneFix = MutableStateFlow<Pair<String, Int?>?>(null)
     val phoneFix = _phoneFix.asStateFlow()
@@ -403,6 +422,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         phoneServer.onTorrent = { data, dest, down -> repo.torrents.receive(data, dest, down).text }
         phoneServer.onDrive = { link -> repo.setDriveBox(link).also { _status.value = it; if (link != "quitar") viewModelScope.launch(Dispatchers.IO) { checkDriveBox() } } }
         phoneServer.onPhotos = { link -> setClockDrive(link).also { _status.value = it } }
+        phoneServer.onPanel = ::receivePanel
         phoneServer.extensionCode = { phoneServer.address()?.let { it.removePrefix("http://").substringBefore(':') + "/" + config.value.inboxCode } }
         phoneServer.onCalendar = { refreshCalendar() ?: (false to "Calendario: falta el enlace") }
         phoneServer.onSearch = { q ->
@@ -417,6 +437,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             require(ok) { text }
             text
         }
+    }
+
+    /** Compra, fechas y ejercicio para el panel del salvapantallas (página /panel o atajo del iPhone). */
+    @Synchronized
+    private fun receivePanel(body: String): String {
+        val (c, text) = es.paco.cine.data.Panel.receive(config.value, body, java.time.LocalDate.now())
+        repo.saveConfig(c)
+        return text
     }
 
     /** Guarda la carpeta de Drive con las fotos de la portada si se puede leer. Devuelve el aviso. */
@@ -451,7 +479,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Lo que manda la extensión de Chrome, mientras KITTV esté abierto (en cualquier pantalla). */
     private val inbox = es.paco.cine.data.TorrentInbox({ config.value.inboxCode }, { data ->
         repo.torrents.receive(data, null, down = true).text.also { _status.value = it }
-    })
+    }, ::receivePanel)
 
     init {
         if (config.value.inboxCode.isBlank()) repo.saveConfig(config.value.copy(inboxCode = "%08d".format(java.util.Locale.ROOT, java.security.SecureRandom().nextInt(100_000_000))))

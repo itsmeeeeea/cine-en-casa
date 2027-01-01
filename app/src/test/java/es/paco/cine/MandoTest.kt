@@ -124,10 +124,9 @@ class MandoTest {
 
     @Test fun g_temporada_no_cambia() {
         abrir(); ir { vm.navigate(Screen.ShowDetail("s1")) }
-        tecla(R); repeat(3) { tecla(U) }; repeat(6) { tecla(L); if (foco()?.startsWith("Temporada") != true) { tecla(R) } }
+        tecla(R); repeat(8) { if (foco()?.startsWith("Temporada") != true) tecla(U) }
         println("PASO temporada: ${foco()}")
         repeat(4) { if (foco() != "Temporada 1") tecla(L) }
-        if (foco()?.startsWith("Temporada") != true) tecla(R)
         val t = foco(); println("PASO elegida: $t")
         assertTrue(t.orEmpty().startsWith("Temporada"))
         tecla(D); tecla(D); println("PASO capítulo: ${foco()}"); tecla(U); tecla(U)

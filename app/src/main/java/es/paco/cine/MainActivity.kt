@@ -52,7 +52,9 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         lastInput = System.currentTimeMillis()
         if (saverOn) {
-            if (event.action == android.view.KeyEvent.ACTION_UP) saverOn = false
+            // ☰ gira la foto; cualquier otro botón lo cierra.
+            val up = event.action == android.view.KeyEvent.ACTION_UP
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU) { if (up) vm.saverTurn.trySend(Unit) } else if (up) saverOn = false
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -95,10 +97,13 @@ class MainActivity : ComponentActivity() {
                 // Salvapantallas: tras X minutos sin tocar el mando. Solo cuenta con esta pantalla delante: mientras
                 // se ve una película las pulsaciones van al reproductor y aquí parecería que no hay nadie. Lo mismo
                 // pasa con un diálogo abierto (otra ventana) y al escribir con el teclado en pantalla.
+                // Mientras tanto se impide que salte antes el del Fire Stick; a las cuatro horas se le deja y el aparato descansa.
                 LaunchedEffect(cfg.screensaver, cfg.screensaverMin) {
+                    val awake = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                     while (true) {
                         delay(10_000)
                         val idle = System.currentTimeMillis() - maxOf(lastInput, es.paco.cine.ui.Mando.escrito)
+                        if (cfg.screensaver != "no" && idle < 4 * 3600_000L) window.addFlags(awake) else window.clearFlags(awake)
                         if (lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED && hasWindowFocus() && !saverOn && cfg.screensaver != "no" && idle > cfg.screensaverMin * 60_000L &&
                             stack.last() !is Screen.PhotoView && !isFinishing
                         ) saverOn = true

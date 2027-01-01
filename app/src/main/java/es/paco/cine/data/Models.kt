@@ -122,9 +122,26 @@ data class ServerConfig(
     /** Meter el reloj detrás del paisaje o de la figura de la foto. */
     val clockCut: Boolean = true,
     val accent: String = "amarillo",
+    /** Fotos giradas a mano: origen y foto ("disco:ruta", "drive:id") → grados hacia la derecha. */
+    val photoTurn: Map<String, Int> = emptyMap(),
     // Salvapantallas: "fotos", "camaras" o "ambas"; "no" lo desactiva
     val screensaver: String = "fotos",
     val screensaverMin: Int = 5,
+    /** De dónde salen sus fotos: "album", "drive" (la carpeta de [clockDrive]) o "kittv". Vacío = Drive si está conectado. */
+    val saverPhotos: String = "",
+    /** Cada cuánto cambia la foto. */
+    val saverSeconds: Int = 30,
+    /** Panel del día encima de las fotos, y lo que se ha quitado de él (claves de Panel.parts). */
+    val saverPanel: Boolean = false,
+    val panelHidden: List<String> = emptyList(),
+    // Lo del panel que se escribe o se manda desde el móvil (ver data/Panel.kt)
+    val panelBuy: List<String> = emptyList(),
+    val panelDates: List<String> = emptyList(),
+    val panelGoals: List<String> = emptyList(),
+    val panelTargets: Map<String, Int> = emptyMap(),
+    val panelFit: Map<String, Int> = emptyMap(),
+    /** Día de [panelFit] (AAAA-MM-DD): al día siguiente ya no cuenta. */
+    val panelFitDay: String = "",
     // Visualizador de ondas de la Radio
     val vizWaves: Int = 5,
     /** Paleta de colores: "arcoiris", "frios", "calidos", "kittv"… o "propia". */
@@ -158,7 +175,10 @@ data class ServerConfig(
     val torrentOff: List<String> = emptyList(),
     /** Código de esta tele para la extensión de Chrome. */
     val inboxCode: String = "",
-)
+) {
+    /** El origen de las fotos del salvapantallas que vale ahora mismo. */
+    val saverSource: String get() = saverPhotos.ifEmpty { if (clockDrive.isBlank()) "album" else "drive" }
+}
 
 /** Something that can be played: a movie or an episode. */
 @Serializable

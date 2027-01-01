@@ -14,9 +14,11 @@ import coil.size.Size
 import es.paco.cine.data.Drive
 import es.paco.cine.data.DriveInbox
 import es.paco.cine.data.DrivePublic
+import es.paco.cine.data.Repository
 import es.paco.cine.data.SmbImage
 import es.paco.cine.ui.AppViewModel
 import es.paco.cine.ui.Look
+import es.paco.cine.ui.girar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,10 +42,14 @@ object FotosPortada {
     /** La que se ve. */
     @Volatile var current = ""
         private set
-    private val skip = Channel<Unit>(Channel.CONFLATED)
+    /** true: pasar a otra foto; false: volver a preparar la misma. */
+    private val skip = Channel<Boolean>(Channel.CONFLATED)
 
     /** Pasar a otra foto. Con la opción «Fija», la nueva se queda fija. */
-    fun next() { skip.trySend(Unit) }
+    fun next() { skip.trySend(true) }
+
+    /** Gira un cuarto de vuelta la que se ve. Se recuerda para siempre. */
+    fun turn(vm: AppViewModel) { vm.turnPhoto(current); skip.trySend(false) }
 
     private val photo = Regex("(?i).*\\.(jpe?g|png|webp|heic|heif)$")
 
@@ -57,6 +63,8 @@ object FotosPortada {
 
     /** Con qué opción de recorte se preparó la foto que se ve. */
     private var cutNow = true
+    /** Y con qué giro. */
+    private var turnNow = 0
 
     /** Mantiene la foto mientras la skin está puesta. Se relanza al cambiar el origen o el modo. */
     suspend fun run(ctx: Context, vm: AppViewModel) {
@@ -93,13 +101,15 @@ object FotosPortada {
             else -> list.random()
         }
         val since = System.currentTimeMillis()
+        // Recién girada a mano: se enseña aunque quede vertical.
+        var turned = false
         // De vez en cuando se vuelve a mirar la carpeta de Drive, por si hay fotos nuevas.
         while (cfg.clockSource != "drive" || System.currentTimeMillis() - since < 30 * 60_000L) {
-            var ok = want == current && fondo.value != null && cutNow == cfg.clockCut
+            var ok = want == current && fondo.value != null && cutNow == cfg.clockCut && turnNow == (vm.config.value.photoTurn[want] ?: 0)
             var tries = 0
             // Las que no se pueden abrir, y las verticales si van cambiando solas, se saltan.
             while (!ok && tries < TRIES) {
-                ok = show(ctx, want, any = fixed || list.size < 4 || tries == TRIES - 1, cut = cfg.clockCut)
+                ok = show(ctx, want, any = fixed || turned || list.size < 4 || tries == TRIES - 1, cut = cfg.clockCut)
                 if (!ok) want = other(list, want, fixed)
                 tries++
             }
@@ -110,8 +120,9 @@ object FotosPortada {
                 if (cfg.clockSource == "kittv") { if (vm.config.value.background != want.substringAfter(':')) vm.update { it.copy(background = want.substringAfter(':')) } }
                 else if (fixed && vm.config.value.clockPhoto != want) vm.update { it.copy(clockPhoto = want) }
             }
-            if (ok && fixed) skip.receive() else withTimeoutOrNull(if (ok) cfg.clockMinutes * 60_000L else 60_000L) { skip.receive() }
-            want = other(list, want, fixed)
+            val next = if (ok && fixed) skip.receive() else withTimeoutOrNull(if (ok) cfg.clockMinutes * 60_000L else 60_000L) { skip.receive() } ?: true
+            turned = !next
+            if (next) want = other(list, want, fixed)
         }
     }
 
@@ -121,28 +132,50 @@ object FotosPortada {
     /** Carga, prepara y enseña una foto. False si no se puede, o si es vertical y no vale cualquiera ([any]). */
     private suspend fun show(ctx: Context, key: String, any: Boolean, cut: Boolean): Boolean = withContext(Dispatchers.Default) {
         try {
+            val deg = giro(ctx, key)
             val src = load(ctx, key) ?: return@withContext false
             if (!any && src.height > src.width) return@withContext false
             fondo.value = prepare(ctx, src, cut)
-            current = key; cutNow = cut
+            current = key; cutNow = cut; turnNow = deg
             true
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { false }
     }
 
-    private suspend fun load(ctx: Context, key: String): Bitmap? {
+    /** Las fotos de un origen ("album", "drive" o "kittv"). Vacía si no hay o no se puede leer. */
+    suspend fun listar(vm: AppViewModel, source: String): List<String> = when (source) {
+        "drive" -> withContext(Dispatchers.IO) { Drive.folderId(vm.config.value.clockDrive)?.let { id -> runCatching { drive(id).second }.getOrNull() }.orEmpty() }
+        "kittv" -> Look.backgrounds.keys.map { "kittv:$it" }
+        else -> vm.library.value.photos.filter { !it.isVideo }.map { "disco:" + it.path }
+    }
+
+    /** Una foto entera, reducida para que quepa en la tele. Null si no se puede abrir. */
+    suspend fun abrir(ctx: Context, key: String): Bitmap? = withContext(Dispatchers.Default) {
+        try { load(ctx, key, Size(W, H)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
+    }
+
+    private fun giro(ctx: Context, key: String) = Repository.get(ctx).config.value.photoTurn[key] ?: 0
+
+    /** La foto, ya derecha si se giró a mano. (La orientación que guarda la propia foto la aplica Coil.) */
+    private suspend fun load(ctx: Context, key: String, box: Size = Size(Dimension(W), Dimension.Undefined)): Bitmap? {
+        val deg = giro(ctx, key)
+        val b = read(ctx, key, if (deg % 180 == 0) box else Size(box.height, box.width)) ?: return null
+        return if (deg == 0) b else girar(b, deg)
+    }
+
+    private suspend fun read(ctx: Context, key: String, size: Size): Bitmap? {
         val id = key.substringAfter(':')
         return when (key.substringBefore(':')) {
             "kittv" -> BitmapFactory.decodeResource(ctx.resources, (Look.backgrounds[id] ?: Look.backgrounds.values.first()).second, BitmapFactory.Options().apply { inScaled = false })
-            "disco" -> decode(ctx, SmbImage(id))
+            "disco" -> decode(ctx, SmbImage(id), size)
             // Drive la da ya reducida, y en JPEG aunque sea de iPhone (HEIC). Si no, la original.
-            else -> decode(ctx, "https://drive.google.com/thumbnail?id=$id&sz=w$W")
-                ?: withContext(Dispatchers.IO) { runCatching { DrivePublic().read(DriveInbox.Entry(id, "", false, false, 0, 0)) }.getOrNull() }?.let { decode(ctx, ByteBuffer.wrap(it)) }
+            else -> decode(ctx, "https://drive.google.com/thumbnail?id=$id&sz=w$W", size)
+                ?: withContext(Dispatchers.IO) { runCatching { DrivePublic().read(DriveInbox.Entry(id, "", false, false, 0, 0)) }.getOrNull() }?.let { decode(ctx, ByteBuffer.wrap(it), size) }
         }
     }
 
-    private suspend fun decode(ctx: Context, data: Any): Bitmap? {
+    private suspend fun decode(ctx: Context, data: Any, size: Size): Bitmap? {
         val r = ctx.imageLoader.execute(
-            ImageRequest.Builder(ctx).data(data).size(Size(Dimension(W), Dimension.Undefined)).allowHardware(false).allowRgb565(false)
+            ImageRequest.Builder(ctx).data(data).size(size).allowHardware(false).allowRgb565(false)
                 .bitmapConfig(Bitmap.Config.ARGB_8888).memoryCachePolicy(CachePolicy.DISABLED).build(),
         )
         return ((r as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap

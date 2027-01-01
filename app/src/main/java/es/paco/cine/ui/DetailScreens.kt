@@ -220,7 +220,7 @@ private fun DeleteShowDialog(vm: AppViewModel, show: Show, season: Int, onDismis
         ConfirmDialog(
             "¿Borrar para siempre?",
             "${show.title}\n$what" + (if (list.size > 1) " (${count(list)})" else "") + "\n\nSe borrará del disco y no se puede deshacer.",
-            "Borrar", { vm.deleteFiles(list.map { it.path }, "${show.title}, $what") }, onDismiss,
+            "Borrar", { vm.deleteFiles(list.map { it.path }, "${show.title}, $what") }, onDismiss = onDismiss,
         )
         return
     }
