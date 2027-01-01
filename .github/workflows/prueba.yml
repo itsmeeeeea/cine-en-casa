@@ -1,0 +1,19 @@
+name: Prueba giro
+on:
+  push:
+    branches: ["claude/project-thread-se16g9"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest -i > log.txt 2>&1; s=$?
+          grep -E "PASO|^e: |PASSED|FAILED|AssertionError|at es.paco|BUILD|What went" log.txt | cut -c1-250 | head -60 > r.txt
+          cat r.txt; echo "::notice::$(sed ':a;N;$!ba;s/\n/%0A/g' r.txt)"
+          exit $s
+        shell: bash {0}
