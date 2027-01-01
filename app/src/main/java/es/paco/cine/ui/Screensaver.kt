@@ -1,8 +1,7 @@
 package es.paco.cine.ui
 
 import android.graphics.Bitmap
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,7 +61,7 @@ fun Screensaver(vm: AppViewModel, mode: String, launchCams: (List<Playable>, Lon
         while (true) { delay(60_000); launchCams(cams, 60_000); delay(60_000) }
     }
 
-    LaunchedEffect(usePhotos, cfg.saverSource, cfg.clockDrive, cfg.saverSeconds, lib.photos.size) {
+    LaunchedEffect(usePhotos, cfg.saverSource, cfg.clockDrive, cfg.saverSeconds, cfg.saverMove, lib.photos.size) {
         if (!usePhotos) return@LaunchedEffect
         while (true) {
             // Si su origen no tiene fotos o no contesta, las del Álbum y, si no, los fondos.
@@ -75,7 +74,7 @@ fun Screensaver(vm: AppViewModel, mode: String, launchCams: (List<Playable>, Lon
                 photo = b
                 shown++
                 // ☰ la gira, y vuelve a contar el tiempo.
-                while (withTimeoutOrNull(photo!!.let { Barrido.estancia(it.width, it.height, cfg.saverSeconds) }) { vm.saverTurn.receive() } != null) {
+                while (withTimeoutOrNull(photo!!.let { Barrido.estancia(it.width, it.height, cfg.saverSeconds, cfg.saverMove) }) { vm.saverTurn.receive() } != null) {
                     vm.turnPhoto(key)
                     FotosPortada.abrir(ctx, key)?.let { photo = it }
                 }
@@ -90,8 +89,8 @@ fun Screensaver(vm: AppViewModel, mode: String, launchCams: (List<Playable>, Lon
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (usePhotos) Crossfade(targetState = photo, animationSpec = tween(1500), label = "saver") { b ->
-            if (b != null) FotoEntera(remember(b) { b.asImageBitmap() }, cfg.saverSeconds)
+        if (usePhotos) AnimatedContent(photo, Modifier.fillMaxSize(), transitionSpec = { Barrido.transicion(cfg.saverFade) }, label = "saver") { b ->
+            if (b != null) FotoEntera(remember(b) { b.asImageBitmap() }, cfg.saverSeconds, cfg.saverMove)
         } else AppBackground()
         if (panel) {
             val extras by vm.extras.collectAsState()

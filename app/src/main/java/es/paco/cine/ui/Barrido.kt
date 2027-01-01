@@ -1,8 +1,18 @@
 package es.paco.cine.ui
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,6 +30,17 @@ import kotlinx.coroutines.delay
  * despacio de punta a punta. No usa nada de Android, para poder probarlo con Compose Desktop.
  */
 object Barrido {
+    val movimientos = listOf("barrido" to "Barrido", "zoom" to "Barrido y zoom lento", "no" to "Ninguno")
+    val transiciones = listOf("fundido" to "Fundido", "negro" to "Fundido a negro", "deslizar" to "Deslizar", "zoom" to "Acercar", "no" to "Ninguna")
+
+    fun transicion(key: String): ContentTransform = when (key) {
+        "negro" -> fadeIn(tween(900, 900)) togetherWith fadeOut(tween(900))
+        "deslizar" -> slideInHorizontally(tween(1100)) { it } togetherWith slideOutHorizontally(tween(1100)) { -it }
+        "zoom" -> fadeIn(tween(1300)) + scaleIn(tween(1300), 1.15f) togetherWith fadeOut(tween(1300))
+        "no" -> EnterTransition.None togetherWith ExitTransition.None
+        else -> fadeIn(tween(1500)) togetherWith fadeOut(tween(1500))
+    }
+
     /** Quieta en cada punta, para que dé tiempo a verla. */
     const val PAUSA = 1500L
     /** Lo que tarda en recorrer una pantalla entera de alto. */
@@ -41,19 +62,28 @@ object Barrido {
     }
 
     /** Lo que se queda la foto: el tiempo elegido, o algo más si hace falta para verla entera. */
-    fun estancia(w: Int, h: Int, seconds: Int): Long {
-        val ida = ida(w, h, seconds)
+    fun estancia(w: Int, h: Int, seconds: Int, move: String): Long {
+        val ida = if (move == "no") 0 else ida(w, h, seconds)
         return maxOf(seconds * 1000L, if (ida == 0L) 0 else ida + 2 * PAUSA)
     }
 }
 
 /** La foto llena la pantalla y se recorre, de arriba abajo y vuelta, mientras se vea. */
 @Composable
-fun FotoEntera(photo: ImageBitmap, seconds: Int, modifier: Modifier = Modifier) {
+fun FotoEntera(photo: ImageBitmap, seconds: Int, move: String, modifier: Modifier = Modifier) {
     val at = remember(photo) { Animatable(0f) }
-    LaunchedEffect(photo, seconds) {
+    val zoom = remember(photo) { Animatable(0f) }
+    LaunchedEffect(photo, seconds, move) {
+        if (move != "zoom") { zoom.snapTo(0f); return@LaunchedEffect }
+        // Se acerca un poco mientras se ve; si se queda mucho rato, se aleja y vuelve.
+        var end = 1f
+        while (true) { zoom.animateTo(end, tween((seconds * 1000).coerceIn(15_000, 40_000), easing = LinearEasing)); end = 1f - end }
+    }
+    LaunchedEffect(photo, seconds, move) {
         val ida = Barrido.ida(photo.width, photo.height, seconds)
-        if (ida == 0L) { at.snapTo(0.5f); return@LaunchedEffect }
+        // Quieta: el centro, o algo más arriba si es vertical (ahí suelen estar las caras).
+        if (ida == 0L || move == "no") { at.snapTo(if (photo.height > photo.width) 0.35f else 0.5f); return@LaunchedEffect }
+        at.snapTo(0f)
         val suave = CubicBezierEasing(0.25f, 0.1f, 0.75f, 0.9f)
         var end = 1f
         while (true) {
@@ -63,7 +93,7 @@ fun FotoEntera(photo: ImageBitmap, seconds: Int, modifier: Modifier = Modifier) 
         }
     }
     Canvas(modifier.fillMaxSize().clipToBounds()) {
-        val k = maxOf(size.width / photo.width, size.height / photo.height)
+        val k = maxOf(size.width / photo.width, size.height / photo.height) * (1f + 0.08f * zoom.value)
         // at se lee aquí: al moverse solo se vuelve a dibujar, no se recompone nada.
         withTransform({
             translate((size.width - photo.width * k) * at.value, (size.height - photo.height * k) * at.value)
