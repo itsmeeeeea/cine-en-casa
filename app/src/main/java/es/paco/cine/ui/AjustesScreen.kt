@@ -125,6 +125,7 @@ fun SettingsScreen(vm: AppViewModel) {
             add(una("Cambian cada", cfg.saverSeconds, listOf(10 to "10 segundos", 30 to "30 segundos", 60 to "1 minuto", 300 to "5 minutos", 900 to "15 minutos", 3600 to "1 hora")) { c, s -> c.copy(saverSeconds = s) })
             add(una("Movimiento", cfg.saverMove, Barrido.movimientos, "El barrido recorre las fotos que no caben enteras") { c, k -> c.copy(saverMove = k) })
             add(una("Transición", cfg.saverFade, Barrido.transiciones) { c, k -> c.copy(saverFade = k) })
+            if (cfg.saverFade != "no") add(una("Duración de la transición", cfg.saverFadeMs, Barrido.duraciones) { c, ms -> c.copy(saverFadeMs = ms) })
         }
         if (conFotos && giros.isNotEmpty()) add(Ajuste("Fotos giradas", detail = giros))
         // Va encima de las fotos: al activarlo, el salvapantallas pasa a enseñarlas.

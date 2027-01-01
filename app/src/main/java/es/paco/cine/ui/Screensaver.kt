@@ -89,7 +89,7 @@ fun Screensaver(vm: AppViewModel, mode: String, launchCams: (List<Playable>, Lon
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (usePhotos) AnimatedContent(photo, Modifier.fillMaxSize(), transitionSpec = { Barrido.transicion(cfg.saverFade) }, label = "saver") { b ->
+        if (usePhotos) AnimatedContent(photo, Modifier.fillMaxSize(), transitionSpec = { Barrido.transicion(cfg.saverFade, cfg.saverFadeMs) }, label = "saver") { b ->
             if (b != null) FotoEntera(remember(b) { b.asImageBitmap() }, cfg.saverSeconds, cfg.saverMove)
         } else AppBackground()
         if (panel) {

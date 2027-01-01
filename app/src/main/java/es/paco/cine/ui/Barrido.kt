@@ -33,12 +33,14 @@ object Barrido {
     val movimientos = listOf("barrido" to "Barrido", "zoom" to "Barrido y zoom lento", "no" to "Ninguno")
     val transiciones = listOf("fundido" to "Fundido", "negro" to "Fundido a negro", "deslizar" to "Deslizar", "zoom" to "Acercar", "no" to "Ninguna")
 
-    fun transicion(key: String): ContentTransform = when (key) {
-        "negro" -> fadeIn(tween(900, 900)) togetherWith fadeOut(tween(900))
-        "deslizar" -> slideInHorizontally(tween(1100)) { it } togetherWith slideOutHorizontally(tween(1100)) { -it }
-        "zoom" -> fadeIn(tween(1300)) + scaleIn(tween(1300), 1.15f) togetherWith fadeOut(tween(1300))
+    val duraciones = listOf(500 to "Medio segundo", 1000 to "1 segundo", 1500 to "1,5 segundos", 2000 to "2 segundos", 3000 to "3 segundos", 5000 to "5 segundos")
+
+    fun transicion(key: String, ms: Int): ContentTransform = when (key) {
+        "negro" -> fadeIn(tween(ms / 2, ms / 2)) togetherWith fadeOut(tween(ms / 2))
+        "deslizar" -> slideInHorizontally(tween(ms)) { it } togetherWith slideOutHorizontally(tween(ms)) { -it }
+        "zoom" -> fadeIn(tween(ms)) + scaleIn(tween(ms), 1.15f) togetherWith fadeOut(tween(ms))
         "no" -> EnterTransition.None togetherWith ExitTransition.None
-        else -> fadeIn(tween(1500)) togetherWith fadeOut(tween(1500))
+        else -> fadeIn(tween(ms)) togetherWith fadeOut(tween(ms))
     }
 
     /** Quieta en cada punta, para que dé tiempo a verla. */

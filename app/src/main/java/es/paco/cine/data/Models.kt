@@ -137,6 +137,8 @@ data class ServerConfig(
     /** Movimiento de las fotos y paso de una a otra (claves de Barrido.movimientos y Barrido.transiciones). */
     val saverMove: String = "barrido",
     val saverFade: String = "fundido",
+    /** Lo que dura el paso de una foto a otra. */
+    val saverFadeMs: Int = 1500,
     /** Panel del día encima de las fotos, y lo que se ha quitado de él (claves de Panel.parts). */
     val saverPanel: Boolean = false,
     val panelHidden: List<String> = emptyList(),
