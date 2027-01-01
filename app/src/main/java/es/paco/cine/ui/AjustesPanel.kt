@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -45,6 +46,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -135,6 +137,7 @@ fun AjustesPanel(
     ancho: Int = 536,
 ) {
     val root = remember { FocusRequester() }
+    val fuera = LocalFocusManager.current
     var pressed by remember { mutableStateOf(false) }
     val sec = apartados.firstOrNull { it.key == estado.apartado } ?: apartados.first()
     val filas = sec.rows.filter { it.activo }
@@ -203,8 +206,8 @@ fun AjustesPanel(
                 when (e.key) {
                     Key.DirectionUp -> {
                         val sale = salida && (zona == EstadoAjustes.Zona.Menu && sec === apartados.first() || zona == EstadoAjustes.Zona.Filas && fila === filas.first())
-                        if (down && !sale) mover(0, -1)
-                        !sale
+                        if (down) { if (sale) fuera.moveFocus(FocusDirection.Up) else mover(0, -1) }
+                        true
                     }
                     Key.DirectionDown -> { if (down) mover(0, 1); true }
                     Key.DirectionLeft -> { if (down) mover(-1, 0); true }

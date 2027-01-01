@@ -86,7 +86,10 @@ fun TorrentsPanel(
         val detalle = listOf(texto, cuenta, if (activo == null && !t.pending && t.videos.isNotEmpty()) peso else "").filter { it.isNotBlank() }.joinToString(" · ")
         val nombre = NameParser.printable(t.name)
 
-        fun nombreDe(v: TorrentVideo) = NameParser.printable(v.path.substringAfterLast('/'))
+        fun completo(v: TorrentVideo) = NameParser.printable(NameParser.baseNameIfVideo(v.path.substringAfterLast('/')))
+        // Los capítulos suelen empezar todos igual: se enseña solo lo que los distingue, que es lo que cabe.
+        val comun = if (!varios) 0 else t.videos.map { completo(it) }.reduce { x, y -> x.commonPrefixWith(y) }.indexOfLast { it in " ._-" } + 1
+        fun nombreDe(v: TorrentVideo) = completo(v).let { n -> n.drop(comun).ifBlank { n } }
         /** Lo que se puede hacer con un vídeo suelto. */
         fun deVideo(v: TorrentVideo): List<Opcion> {
             val k = TorrentManager.key(t.id, v.path)
@@ -146,7 +149,7 @@ fun TorrentsPanel(
         vivos.forEach { add(fila(it)) }
         if (hechos.isNotEmpty()) {
             add(Ajuste(
-                "Limpiar las completadas", if (hechos.size == 1) "1" else "${hechos.size}", "Las quita de esta lista. Los vídeos siguen en el disco.",
+                "Limpiar las completadas", if (hechos.size == 1) "1" else "${hechos.size}", "Los vídeos siguen en el disco.",
                 key = "limpiar", onClick = { acciones.limpiar() },
             ))
             hechos.forEach { add(fila(it)) }
