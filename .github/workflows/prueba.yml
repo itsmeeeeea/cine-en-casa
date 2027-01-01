@@ -1,0 +1,24 @@
+name: Prueba mando
+on:
+  push:
+    branches: ["claude/project-thread-f1a3mg"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { version: [nueva, antes] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: matrix.version == 'antes'
+        run: rm -rf app/src/main && git checkout 56caa67 -- app/src/main
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest -i > log.txt 2>&1; s=$?
+          grep -E "PASO|^e: |PASSED|FAILED|Exception|AssertionError|Expected|at es.paco|BUILD|What went" log.txt | head -400
+          exit $s
+        shell: bash {0}
