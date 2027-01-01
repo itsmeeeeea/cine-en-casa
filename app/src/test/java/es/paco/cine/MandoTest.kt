@@ -165,4 +165,15 @@ class MandoTest {
     @Test fun j_azar_reloj() = azar("reloj", 2)
     @Test fun k_azar_clasico2() = azar("clasico", 3)
     @Test fun l_azar_reloj2() = azar("reloj", 4)
+
+    @Test fun m_portada_clasica() {
+        abrir("clasico")
+        ir { vm.repo.updateProgress(movies[3].path, 20 * 60_000L, 100 * 60_000L) }
+        repeat(6) { tecla(D); println("PASO m abajo: ${foco()} last=${vm.lastHomeFocus}") }
+        repeat(3) { tecla(R) }; val a = foco(); println("PASO m elegida: $a last=${vm.lastHomeFocus}")
+        tecla(OK); println("PASO m ${vm.stack.value.last()} ${foco()}"); tecla(B)
+        println("PASO m vuelta: ${foco()} last=${vm.lastHomeFocus}")
+        println("PASO m textos: " + rule.onAllNodes(SemanticsMatcher("t") { true }, useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }.joinToString("/").take(600))
+        assertEquals(a, foco())
+    }
 }
