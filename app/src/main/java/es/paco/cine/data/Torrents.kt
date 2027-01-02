@@ -535,6 +535,8 @@ class TorrentManager(
             .alertQueueSize(500)
             // No soltar a los demás en los ratos en que no se les pide nada (tardaría un minuto en volver).
             .setBoolean(settings_pack.bool_types.close_redundant_connections.swigValue(), false)
+            // Al reanudar tras una pausa, volver pronto con los mismos usuarios (de serie, un minuto).
+            .setInteger(settings_pack.int_types.min_reconnect_time.swigValue(), 5)
             // Aquí libtorrent no ve los certificados del sistema y rechazaría todo lo que va por https
             // (Internet Archive). Los datos se comprueban igual, trozo a trozo, con su huella.
             .setBoolean(settings_pack.bool_types.validate_https_trackers.swigValue(), false)
