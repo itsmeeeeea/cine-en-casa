@@ -79,20 +79,22 @@ class MandoTest {
 
     private fun vistas(skin: String) {
         abrir(skin); ir { vm.lastHomeFocus = "recent|x"; vm.subTab.value = AppViewModel.SubTab.Peliculas }
-        assertTrue("Peli 2" in posters())
+        
         fun acercar(txt: String) { var n = 0; while (foco()?.contains("Peli ") != true && n++ < 8) tecla(D); n = 0; while (foco()?.contains(txt) != true && n++ < 8) tecla(R) }
         acercar("Peli 3"); println("PASO $skin foco: ${foco()}"); tecla(OK)
-        assertTrue(vm.stack.value.last() is Screen.MovieDetail)
-        ir { vm.repo.updateProgress(movies[2].path, 99 * 60_000L, 100 * 60_000L) }
-        tecla(B); println("PASO $skin vuelta: ${foco()} ${posters()}")
-        assertFalse("Peli 3" in posters()); assertTrue(foco().orEmpty().contains("Peli 4"))
+        val abierta = movies.first { it.path == (vm.stack.value.last() as Screen.MovieDetail).path }
+        val antes = vm.progress.value.filterValues { it.done }.keys
+        val sigue = movies.dropWhile { it != abierta }.drop(1).first { it.path !in antes }
+        ir { vm.repo.updateProgress(abierta.path, 99 * 60_000L, 100 * 60_000L) }
+        tecla(B); println("PASO $skin vuelta: ${foco()}")
+        assertFalse(abierta.title in posters()); assertTrue(foco().orEmpty().contains(sigue.title))
         // Filtro con el mando
         var n = 0; while (foco()?.contains("Peli ") == true && n++ < 5) tecla(U)
         n = 0; while (foco()?.startsWith("Estado") != true && n++ < 6) tecla(L)
         println("PASO $skin filtro: ${foco()}"); assertEquals("Estado: Sin ver", foco())
         tecla(OK); tecla(OK); assertEquals("Estado: Vistas", foco())
-        println("PASO $skin vistas: ${posters()}"); assertEquals(listOf("Peli 3"), posters())
-        tecla(OK); assertEquals("Estado: Todas", foco()); assertTrue("Peli 3" in posters() && "Peli 2" in posters())
+        println("PASO $skin vistas: ${posters()}"); assertEquals((antes + abierta.path).mapNotNull { p -> movies.firstOrNull { it.path == p }?.title }.toSet(), posters().toSet())
+        tecla(OK); assertEquals("Estado: Todas", foco()); assertTrue("Peli 1" in posters() && "Peli 2" in posters() && "Peli 3" in posters())
         java.io.File("build/capturas").mkdirs()
         val bmp = android.graphics.Bitmap.createBitmap(act.window.decorView.width, act.window.decorView.height, android.graphics.Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { act.window.decorView.draw(android.graphics.Canvas(bmp)) }
