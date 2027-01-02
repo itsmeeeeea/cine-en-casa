@@ -814,6 +814,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Derived lists ----------
 
+    /** Ya vista: la película entera, o todos los capítulos de la serie (con uno nuevo vuelve a estar por ver). */
+    fun isDone(item: Any, prog: Map<String, Progress>): Boolean = when (item) {
+        is Movie -> prog[item.path]?.done == true
+        is Show -> item.episodes.isNotEmpty() && item.episodes.all { prog[it.path]?.done == true }
+        else -> false
+    }
+
     fun continueWatching(): List<ContinueItem> {
         val prog = progress.value
         val lib = library.value

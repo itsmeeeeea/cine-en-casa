@@ -178,8 +178,12 @@ class Repository private constructor(private val context: Context) {
     fun updateProgress(path: String, positionMs: Long, durationMs: Long) {
         if (durationMs <= 0) return
         val watched = positionMs > durationMs * 0.92 || durationMs - positionMs < 180_000 && positionMs > durationMs / 2
-        val p = Progress(if (watched) 0 else positionMs, durationMs, watched, System.currentTimeMillis())
-        _progress.value = _progress.value + (progressKey(path) to p)
+        val key = progressKey(path)
+        val now = System.currentTimeMillis()
+        // Volver a verla no la saca de «Vistas»; pasarse de largo con un salto y retroceder enseguida, sí.
+        val seen = _progress.value[key]?.let { it.seen || it.watched && now - it.updatedAt > 60_000 } == true
+        val p = Progress(if (watched) 0 else positionMs, durationMs, watched, now, seen)
+        _progress.value = _progress.value + (key to p)
         save(progressFile, _progress.value)
     }
 
@@ -189,7 +193,7 @@ class Repository private constructor(private val context: Context) {
         val m = _progress.value.toMutableMap()
         for (p in paths) {
             val old = m[p] ?: Progress()
-            m[p] = old.copy(watched = watched, positionMs = 0, updatedAt = now)
+            m[p] = old.copy(watched = watched, seen = watched, positionMs = 0, updatedAt = now)
         }
         _progress.value = m
         save(progressFile, m)
