@@ -393,7 +393,8 @@ fun CycleChip(label: String, options: List<String>, value: String, onChange: (St
 internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
     val lib by vm.library.collectAsState()
     val prog by vm.progress.collectAsState()
-    var estado by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Por ver") }
+    // De entrada, sin lo ya visto: eso se aparta solo en «Vistas». «Sin ver» incluye lo que está a medias.
+    var estado by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Sin ver") }
     var genero by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Todos") }
     var orden by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Recientes") }
     val all: List<Any> = if (shows) lib.shows else lib.movies
@@ -408,7 +409,7 @@ internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
     val items = remember(all, prog, estado, genero, orden) {
         all.filter {
             when (estado) {
-                "Por ver" -> !vm.isDone(it, prog)
+                "Sin ver" -> !vm.isDone(it, prog)
                 "Empezadas" -> started(it)
                 "Vistas" -> vm.isDone(it, prog)
                 else -> true
@@ -432,11 +433,8 @@ internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
         true
     }
     Column {
-        Row(Modifier.padding(start = 56.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            // A la vista y con una sola pulsación, en vez de ir pasando de una opción a otra.
-            PillGroup {
-                listOf("Por ver", "Empezadas", "Vistas", "Todas").forEach { e -> GroupTab(e, selected = e == estado, onClick = { estado = e }, small = true) }
-            }
+        Row(Modifier.padding(start = 56.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CycleChip("Estado", listOf("Todas", "Sin ver", "Empezadas", "Vistas"), estado) { estado = it }
             CycleChip("Género", genres, genero) { genero = it }
             CycleChip("Orden", listOf("Recientes", "Título", "Año", "Valoración"), orden) { orden = it }
         }
@@ -445,7 +443,7 @@ internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
                 if (all.isEmpty()) (if (shows) "No hay series en el disco." else "No hay películas en la carpeta Películas.")
                 else if (genero != "Todos") "Nada con estos filtros."
                 else when (estado) {
-                    "Por ver" -> if (shows) "Has visto todas las series. Están en «Vistas»." else "Has visto todas las películas. Están en «Vistas»."
+                    "Sin ver" -> if (shows) "Has visto todas las series. Están en «Vistas»." else "Has visto todas las películas. Están en «Vistas»."
                     "Empezadas" -> if (shows) "No hay ninguna serie a medias." else "No hay ninguna película a medias."
                     else -> if (shows) "Las series pasan aquí solas al terminar todos sus capítulos." else "Las películas pasan aquí solas al terminar de verlas."
                 },
