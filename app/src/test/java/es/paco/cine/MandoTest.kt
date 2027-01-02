@@ -88,12 +88,12 @@ class MandoTest {
         assertFalse("Peli 3" in posters()); assertTrue(foco().orEmpty().contains("Peli 4"))
         // Filtro con el mando
         var n = 0; while (foco()?.contains("Peli ") == true && n++ < 5) tecla(U)
-        n = 0; while (foco() != "Por ver" && n++ < 6) tecla(L)
-        println("PASO $skin filtro: ${foco()}"); assertEquals("Por ver", foco())
-        tecla(R); tecla(R); assertEquals("Vistas", foco()); tecla(OK)
-        println("PASO $skin vistas: ${posters()} foco=${foco()}"); assertEquals(listOf("Peli 3"), posters()); assertEquals("Vistas", foco())
+        n = 0; while (foco()?.startsWith("Estado") != true && n++ < 6) tecla(L)
+        println("PASO $skin filtro: ${foco()}"); assertEquals("Estado: Sin ver", foco())
+        tecla(OK); tecla(OK); assertEquals("Estado: Vistas", foco())
+        println("PASO $skin vistas: ${posters()}"); assertEquals(listOf("Peli 3"), posters())
+        tecla(OK); assertEquals("Estado: Todas", foco()); assertTrue("Peli 3" in posters() && "Peli 2" in posters())
         java.io.File("build/capturas").mkdirs()
-        tecla(R); tecla(OK); println("PASO $skin todas: ${posters().take(5)}"); assertTrue("Peli 3" in posters() && "Peli 2" in posters())
         val bmp = android.graphics.Bitmap.createBitmap(act.window.decorView.width, act.window.decorView.height, android.graphics.Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { act.window.decorView.draw(android.graphics.Canvas(bmp)) }
         java.io.File("build/capturas/$skin.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
