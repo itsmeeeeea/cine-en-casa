@@ -155,8 +155,8 @@ fun SearchScreen(vm: AppViewModel) {
                 Column {
                 when (item) {
                     is Movie -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.volverA = "m:" + item.path; vm.navigate(Screen.MovieDetail(item.path)) }, {}, Modifier.volver(vm, "m:" + item.path),
-                        progress = prog[item.path]?.takeIf { it.inProgress }?.fraction, watched = prog[item.path]?.watched == true)
-                    is Show -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.volverA = "s:" + item.key; vm.navigate(Screen.ShowDetail(item.key)) }, {}, Modifier.volver(vm, "s:" + item.key))
+                        progress = prog[item.path]?.takeIf { it.inProgress }?.fraction, watched = vm.isDone(item, prog))
+                    is Show -> PosterCard(item.title, tmdbImage(item.poster, "w342"), { vm.volverA = "s:" + item.key; vm.navigate(Screen.ShowDetail(item.key)) }, {}, Modifier.volver(vm, "s:" + item.key), watched = vm.isDone(item, prog))
                 }
                 GenreLine((item as? Movie)?.genres ?: (item as Show).genres, 130.dp)
                 }

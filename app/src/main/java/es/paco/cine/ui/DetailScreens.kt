@@ -80,7 +80,7 @@ fun MovieDetailScreen(vm: AppViewModel, path: String) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (movie.is4k) Tag("4K", color = Accent)
                     if (movie.subtitles.isNotEmpty()) Tag("Subtítulos")
-                    if (p?.watched == true) Tag("✓ Vista")
+                    if (p?.done == true) Tag("✓ Vista")
                 }
                 Gap(10.dp)
                 Text(
@@ -97,7 +97,7 @@ fun MovieDetailScreen(vm: AppViewModel, path: String) {
                     val half = p?.inProgress == true
                     TvButton(if (half) "▶ Reanudar (${formatTime(p!!.positionMs)})" else "▶ Reproducir", { playMovie(ctx, vm, movie, resume = half) }, Modifier.focusRequester(playFocus), primary = true)
                     if (half) TvButton("Desde el principio", { playMovie(ctx, vm, movie, resume = false) })
-                    TvButton(if (p?.watched == true) "Marcar no vista" else "Marcar vista", { vm.setWatched(listOf(movie.path), p?.watched != true) })
+                    TvButton(if (p?.done == true) "Marcar no vista" else "Marcar vista", { vm.setWatched(listOf(movie.path), p?.done != true) })
                     TvButton("Corregir", { vm.navigate(Screen.FixMatch(false, movie.path, movie.fileTitle)) })
                 }
                 if (!Drive.isDrive(movie.path)) {
@@ -148,7 +148,7 @@ fun ShowDetailScreen(vm: AppViewModel, key: String) {
                 }
                 Gap(12.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val allWatched = show.episodes.all { prog[it.path]?.watched == true }
+                    val allWatched = vm.isDone(show, prog)
                     TvButton(if (allWatched) "Marcar no vista" else "Marcar serie vista", { vm.setWatched(show.episodes.map { it.path }, !allWatched) })
                     TvButton("Corregir", { vm.navigate(Screen.FixMatch(true, show.key, show.title)) })
                 }
@@ -184,7 +184,7 @@ fun ShowDetailScreen(vm: AppViewModel, key: String) {
                                 Box(Modifier.width(160.dp).height(90.dp).background(Surface1, RoundedCornerShape(6.dp))) {
                                     if (e.still != null) AsyncImage(model = tmdbImage(e.still, "w300"), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                     if (ep?.inProgress == true) ProgressLine(ep.fraction, Modifier.align(Alignment.BottomCenter))
-                                    if (ep?.watched == true) Tag("✓", Modifier.align(Alignment.TopEnd).padding(4.dp))
+                                    if (ep?.done == true) Tag("✓", Modifier.align(Alignment.TopEnd).padding(4.dp))
                                 }
                                 Gap(14.dp)
                                 Column {

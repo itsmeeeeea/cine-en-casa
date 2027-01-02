@@ -75,7 +75,10 @@ data class Progress(
     val durationMs: Long = 0,
     val watched: Boolean = false,
     val updatedAt: Long = 0,
+    /** Ya se vio entera alguna vez: volver a ponerla no la saca de «Vistas». */
+    val seen: Boolean = false,
 ) {
+    val done: Boolean get() = watched || seen
     val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val inProgress: Boolean get() = !watched && positionMs > 60_000
 }

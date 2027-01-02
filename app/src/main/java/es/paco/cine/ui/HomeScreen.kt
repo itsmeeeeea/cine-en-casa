@@ -251,9 +251,9 @@ internal fun InicioContent(vm: AppViewModel, listState: LazyListState, header: (
     val extras by vm.extras.collectAsState()
     val busy by vm.busy.collectAsState()
     val continueItems = remember(lib, prog) { vm.continueWatching() }
-    val recent = remember(lib) {
+    val recent = remember(lib, prog) {
         (lib.movies.map { it.addedAt to (it as Any) } + lib.shows.map { it.addedAt to (it as Any) })
-            .sortedByDescending { it.first }.take(20).map { it.second }
+            .filter { !vm.isDone(it.second, prog) }.sortedByDescending { it.first }.take(20).map { it.second }
     }
 
     @Composable
@@ -372,7 +372,7 @@ fun ItemPoster(vm: AppViewModel, item: Any, modifier: Modifier = Modifier, volve
             Box(Modifier.fillMaxSize().background(Surface1)) {
                 PosterImage(poster, title)
                 if (item is Movie && item.is4k) Tag("4K", Modifier.align(Alignment.TopStart).padding(4.dp), Accent)
-                if (item is Movie && prog[item.path]?.watched == true) Tag("✓", Modifier.align(Alignment.TopEnd).padding(4.dp))
+                if (vm.isDone(item, prog)) Tag("✓", Modifier.align(Alignment.TopEnd).padding(4.dp))
                 if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
             }
         }
@@ -393,27 +393,27 @@ fun CycleChip(label: String, options: List<String>, value: String, onChange: (St
 internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
     val lib by vm.library.collectAsState()
     val prog by vm.progress.collectAsState()
-    var estado by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Todas") }
+    var estado by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Por ver") }
     var genero by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Todos") }
     var orden by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableStateOf("Recientes") }
     val all: List<Any> = if (shows) lib.shows else lib.movies
     val genres = remember(all) {
         listOf("Todos") + all.flatMap { (it as? Movie)?.genres ?: (it as Show).genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
     }
-    fun state(it: Any): String = when (it) {
-        is Movie -> prog[it.path].let { p -> when { p?.watched == true -> "Vistas"; p?.inProgress == true -> "Empezadas"; else -> "Sin ver" } }
-        is Show -> {
-            val ps = it.episodes.map { e -> prog[e.path] }
-            when {
-                ps.isNotEmpty() && ps.all { p -> p?.watched == true } -> "Vistas"
-                ps.any { p -> p?.watched == true || p?.inProgress == true } -> "Empezadas"
-                else -> "Sin ver"
-            }
-        }
-        else -> "Sin ver"
+    fun started(it: Any) = when (it) {
+        is Movie -> prog[it.path]?.inProgress == true
+        is Show -> !vm.isDone(it, prog) && it.episodes.any { e -> prog[e.path]?.let { p -> p.done || p.inProgress } == true }
+        else -> false
     }
     val items = remember(all, prog, estado, genero, orden) {
-        all.filter { estado == "Todas" || state(it) == estado }
+        all.filter {
+            when (estado) {
+                "Por ver" -> !vm.isDone(it, prog)
+                "Empezadas" -> started(it)
+                "Vistas" -> vm.isDone(it, prog)
+                else -> true
+            }
+        }
             .filter { genero == "Todos" || genero in ((it as? Movie)?.genres ?: (it as Show).genres) }
             .let { l ->
                 when (orden) {
@@ -424,15 +424,31 @@ internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
                 }
             }
     }
+    // Si la que se abrió ya no sale (se ha terminado o borrado), el foco va a la que ocupa su sitio.
+    fun keyOf(it: Any) = if (it is Movie) "m:" + it.path else "s:" + (it as Show).key
+    var abierta by androidx.compose.runtime.saveable.rememberSaveable(shows) { androidx.compose.runtime.mutableIntStateOf(0) }
+    remember(shows) {
+        if (vm.volverA != null && items.isNotEmpty() && items.none { keyOf(it) == vm.volverA }) vm.volverA = keyOf(items[abierta.coerceIn(items.indices)])
+        true
+    }
     Column {
-        Row(Modifier.padding(start = 56.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CycleChip("Estado", listOf("Todas", "Sin ver", "Empezadas", "Vistas"), estado) { estado = it }
+        Row(Modifier.padding(start = 56.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // A la vista y con una sola pulsación, en vez de ir pasando de una opción a otra.
+            PillGroup {
+                listOf("Por ver", "Empezadas", "Vistas", "Todas").forEach { e -> GroupTab(e, selected = e == estado, onClick = { estado = e }, small = true) }
+            }
             CycleChip("Género", genres, genero) { genero = it }
             CycleChip("Orden", listOf("Recientes", "Título", "Año", "Valoración"), orden) { orden = it }
         }
         if (items.isEmpty()) {
             Text(
-                if (all.isEmpty()) (if (shows) "No hay series en el disco." else "No hay películas en la carpeta Películas.") else "Nada con estos filtros.",
+                if (all.isEmpty()) (if (shows) "No hay series en el disco." else "No hay películas en la carpeta Películas.")
+                else if (genero != "Todos") "Nada con estos filtros."
+                else when (estado) {
+                    "Por ver" -> if (shows) "Has visto todas las series. Están en «Vistas»." else "Has visto todas las películas. Están en «Vistas»."
+                    "Empezadas" -> if (shows) "No hay ninguna serie a medias." else "No hay ninguna película a medias."
+                    else -> if (shows) "Las series pasan aquí solas al terminar todos sus capítulos." else "Las películas pasan aquí solas al terminar de verlas."
+                },
                 color = TextDim, modifier = Modifier.padding(start = 64.dp, top = 24.dp),
             )
             return@Column
@@ -443,9 +459,9 @@ internal fun PosterGrid(vm: AppViewModel, shows: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            itemsIndexed(items, key = { _, it -> if (it is Movie) "m:" + it.path else "s:" + (it as Show).key }) { _, it ->
-                val key = if (it is Movie) "m:" + it.path else "s:" + (it as Show).key
-                ItemPoster(vm, it, Modifier.volver(vm, key), volver = key)
+            itemsIndexed(items, key = { _, it -> keyOf(it) }) { i, it ->
+                val key = keyOf(it)
+                ItemPoster(vm, it, Modifier.volver(vm, key), volver = key, onFocused = { abierta = i })
             }
         }
     }
