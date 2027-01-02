@@ -130,6 +130,7 @@ fun TorrentsContent(vm: AppViewModel) {
         }
         override fun descargar(t: TorrentItem, keys: List<String>) = decided(t) { fondo { keys.forEach { vm.torrents.enqueue(it) } } }
         override fun pausar(keys: List<String>, pausa: Boolean) = fondo { keys.forEach { vm.torrents.setPaused(it, pausa) } }
+        override fun pausarTodas(pausa: Boolean) = fondo { vm.torrents.pauseAll(pausa) }
         override fun reintentar(keys: List<String>) = fondo { keys.forEach { vm.torrents.retry(it) } }
         override fun primero(keys: List<String>) = fondo { keys.reversed().forEach { vm.torrents.moveFirst(it) } }
         override fun cancelar(t: TorrentItem, key: String) {

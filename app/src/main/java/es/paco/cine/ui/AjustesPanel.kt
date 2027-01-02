@@ -143,7 +143,10 @@ fun AjustesPanel(
     val sec = apartados.firstOrNull { it.key == estado.apartado } ?: apartados.first()
     val filas = sec.rows.filter { it.activo }
     val exacta = filas.firstOrNull { it.key == estado.fila }
-    val fila = exacta ?: filas.firstOrNull()
+    // Si la elegida desaparece (acaba una descarga), sigue la que ocupa su sitio, no la primera.
+    val sitioDe = remember(sec.key) { intArrayOf(0) }
+    if (exacta != null) sitioDe[0] = filas.indexOf(exacta)
+    val fila = exacta ?: if (estado.fila.isEmpty()) filas.firstOrNull() else filas.getOrNull(sitioDe[0].coerceIn(0, maxOf(0, filas.lastIndex)))
     val abierta = estado.zona == EstadoAjustes.Zona.Opciones && exacta != null
     val opciones = if (abierta) exacta!!.opciones() else emptyList()
     // La fila puede quedarse sin opciones, o el apartado sin filas, mientras se mira.

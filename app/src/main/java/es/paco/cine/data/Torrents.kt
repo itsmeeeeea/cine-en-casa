@@ -499,6 +499,17 @@ class TorrentManager(
         edit { s -> s.copy(jobs = s.jobs.map { if (it.key == key) it.copy(paused = paused) else it }) }
     }
 
+    /** Para, o pone otra vez en marcha, todo lo que quede por bajar. De una vez: con series enteras son cientos. */
+    fun pauseAll(paused: Boolean) {
+        val todo = _state.value.jobs.filter { !it.done && it.paused != paused }.mapTo(HashSet()) { it.key }
+        retryAt.keys.removeAll(todo)
+        stalledAt.keys.removeAll(todo)
+        synchronized(this) {
+            _live.value = _live.value + todo.associateWith { TorrentLive(if (paused) "En pausa" else "En espera", _live.value[it]?.fraction ?: 0f) }
+        }
+        edit { s -> s.copy(jobs = s.jobs.map { if (it.key in todo) it.copy(paused = paused) else it }) }
+    }
+
     /** Pasa una descarga al primer puesto. */
     fun moveFirst(key: String) { stalledAt.remove(key); first(key) }
     private fun first(key: String) = edit { s -> s.copy(jobs = s.jobs.sortedBy { if (it.key == key) 0 else 1 }) }

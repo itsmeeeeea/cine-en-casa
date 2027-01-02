@@ -20,6 +20,7 @@ interface TorrentsAcciones {
     fun ver(t: TorrentItem, v: TorrentVideo)
     fun descargar(t: TorrentItem, keys: List<String>)
     fun pausar(keys: List<String>, pausa: Boolean)
+    fun pausarTodas(pausa: Boolean)
     fun reintentar(keys: List<String>)
     fun primero(keys: List<String>)
     fun cancelar(t: TorrentItem, key: String)
@@ -163,7 +164,17 @@ fun TorrentsPanel(
         )
     }
 
+    val porBajar = state.jobs.filter { !it.done }
     val descargas = Apartado("descargas", "Descargas", buildList {
+        // Con una sola basta su propio «Pausar».
+        if (porBajar.size > 1) {
+            // Un solo botón, que cambia al pulsarlo (Paco). Mientras quede alguna en marcha, pausa.
+            val activas = porBajar.count { !it.paused }
+            add(
+                if (activas > 0) Ajuste("Pausar todas", "$activas", key = "pausar", onClick = { acciones.pausarTodas(true) })
+                else Ajuste("Reanudar todas", "${porBajar.size}", "Siguen por donde iban", key = "pausar", onClick = { acciones.pausarTodas(false) }),
+            )
+        }
         vivos.forEach { add(fila(it)) }
         if (hechos.isNotEmpty()) {
             add(Ajuste(
